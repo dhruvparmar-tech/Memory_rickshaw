@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Memory Rickshaw</title>
+    <meta name="description" content="Drive an auto-rickshaw through a sunny Indian city. Every passenger carries a memory, and when they sit down, the whole city changes." />
+    <meta name="theme-color" content="#a3222c" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  </head>
+  <body data-screen="loading">
+    <canvas id="view" aria-label="3D view of the city"></canvas>
+
+    <div id="loading" class="cover">
+      <div class="plate"><p class="paint">Painting the city…</p></div>
+    </div>
+    <div id="broken" class="cover">
+      <div class="plate">
+        <p class="paint">The city could not load</p>
+        <p>This game needs 3D graphics (WebGL 2). Please update your browser, or try another phone or computer.</p>
+      </div>
+    </div>
+
+    <main id="title" class="screen" inert>
+      <h1><span>Memory</span> <span>Rickshaw</span></h1>
+      <p class="lead">Every passenger carries a memory. Give them a seat, and the whole city becomes it.</p>
+      <div class="row">
+        <button id="drive" class="big">Drive</button>
+        <button id="open-garage-1" class="plain solid">Garage</button>
+      </div>
+      <ul id="album" aria-label="Passengers you have helped"></ul>
+    </main>
+
+    <div id="hud">
+      <canvas id="map" width="300" height="300" aria-hidden="true"></canvas>
+      <p id="purse"><span class="sr">Money: </span>₹<b id="money">0</b></p>
+      <div id="top">
+        <p id="goal"><span id="goal-text"></span><span id="goal-dots" aria-hidden="true"></span></p>
+        <p id="place" aria-live="polite"></p>
+        <p id="tip" role="status"></p>
+      </div>
+      <div id="chapter" aria-live="polite"><small id="chapter-who"></small><b id="chapter-name"></b></div>
+      <div id="tools">
+        <button id="back" aria-label="Back to the road" title="Back to the road (R)">
+          <svg viewBox="0 0 24 24"><path d="M9 21 11 3M15 21 13 3M12 6v2M12 11v2.5M12 17v3" /></svg>
+        </button>
+        <button id="menu" aria-label="Pause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
+      </div>
+      <div id="speech" aria-live="polite"><img id="face" alt="" width="76" height="76" /><div><b id="speaker"></b><p id="words"></p></div></div>
+      <div id="charge" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="meter" aria-hidden="true"><b id="speed">0</b><small>km/h</small></div>
+      <div id="pad"><div id="wheel"><div id="knob"></div></div></div>
+      <div id="pedals">
+        <button data-pedal="horn" tabindex="-1">Horn</button>
+        <button data-pedal="brake" tabindex="-1">Brake</button>
+        <button data-pedal="drift" tabindex="-1">Drift</button>
+        <button data-pedal="go" tabindex="-1">Go</button>
+      </div>
+    </div>
+
+    <section id="pause" class="screen" aria-label="Paused" inert>
+      <div class="plate">
+        <h2 class="paint">Chai break</h2>
+        <button id="resume" class="big">Keep driving</button>
+        <div class="grid">
+          <button id="open-garage-2" class="plain solid">Garage</button>
+          <button id="quality" class="plain solid">Graphics: auto</button>
+          <button data-mute class="plain solid"><span>Sound: on</span></button>
+          <button id="music" class="plain solid">Music: on</button>
+        </div>
+        <button id="leave" class="plain" hidden>Let the passenger out here</button>
+        <button id="restart" class="plain">Go back to the clock tower</button>
+        <button id="wipe" class="plain">Start the whole story again</button>
+        <dl class="keys">
+          <div><dt>Arrows or W A S D</dt><dd>drive</dd></div>
+          <div><dt>Space</dt><dd>drift, then boost</dd></div>
+          <div><dt>H</dt><dd>horn</dd></div>
+          <div><dt>R</dt><dd>back to the road</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="wait" class="screen" aria-label="Short break"><div class="plate"><p class="paint">One moment…</p></div></section>
+
+    <section id="result" class="screen" aria-label="Ride finished" inert>
+      <div class="plate">
+        <img id="r-face" alt="" width="92" height="92" />
+        <h2 id="r-name" class="paint"></h2>
+        <p id="r-bye"></p>
+        <ol id="r-stars"></ol>
+        <p id="r-pay"></p>
+        <p id="r-gift"></p>
+        <button id="r-ok" class="big">Drive on</button>
+      </div>
+    </section>
+
+    <section id="garage" class="screen" aria-label="Garage" inert>
+      <div class="plate">
+        <header><h2 class="paint">Garage</h2><p class="purse">₹<b id="g-money">0</b></p></header>
+        <h3>Paint</h3>
+        <div id="paints" class="shelf"></div>
+        <h3>Horn</h3>
+        <div id="horns" class="shelf"></div>
+        <button id="g-ok" class="big">Done</button>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

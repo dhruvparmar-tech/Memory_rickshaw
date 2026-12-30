@@ -1,0 +1,27 @@
+{
+  "name": "memory-rickshaw",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "phone": "vite build && vite preview --host --port 5182",
+    "build": "tsc --noEmit && vite build",
+    "crazygames": "tsc --noEmit && vite build --mode crazygames && cd release/crazygames && rm -f ../memory-rickshaw-crazygames.zip && zip -qr ../memory-rickshaw-crazygames.zip .",
+    "crazygames:test": "vite --mode crazygames --port 5183",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/baloo-2": "^6.0.1",
+    "@fontsource/yatra-one": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
