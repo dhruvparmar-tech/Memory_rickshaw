@@ -1,10 +1,11 @@
 /** Everything on the glass: map, money, goals, speech, results, garage, title and pause screens. */
 import { HORNS, PAINTS, type Save } from "../save";
 import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "../sim/plan";
+import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
 import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait";
+export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium";
 export interface Dot { x: number; z: number; color: string; big?: boolean }
 
 export class Hud {
@@ -36,7 +37,7 @@ export class Hud {
 
   screen(name: ScreenName) {
     document.body.dataset.screen = name;
-    for (const id of ["title", "pause", "garage", "result"]) $(id).toggleAttribute("inert", name !== id);
+    for (const id of ["title", "pause", "garage", "result", "race", "podium"]) $(id).toggleAttribute("inert", name !== id);
     // A button that was just pressed must not react to Space or Enter while driving.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
@@ -95,7 +96,7 @@ export class Hud {
     }));
   }
   purse(money: number) {
-    $("money").textContent = $("g-money").textContent = money.toLocaleString("en-IN");
+    $("money").textContent = $("g-money").textContent = $("race-money").textContent = money.toLocaleString("en-IN");
     if (money > this.money) replay($("purse"), "up");
     this.money = money;
   }
@@ -165,7 +166,81 @@ export class Hud {
     this.purse(save.money);
   }
 
-  update(dt: number, p: { x: number; z: number; heading: number; speed: number; drift: number; level: 0 | 1 | 2; drifting: boolean; boosting: boolean }, dots: readonly Dot[]) {
+  /* ------------------------------------------------------------------ races */
+
+  /** The line of the race on the round map. */
+  track: readonly { x: number; z: number }[] | null = null;
+
+  races(save: Save, go: (id: CupId) => void, buy: (id: PartId) => void) {
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", name = "") => {
+      const e = document.createElement(tag);
+      e.textContent = text;
+      if (name) e.className = name;
+      return e;
+    };
+    const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+    $("cups").replaceChildren(...CUPS.map((c, i) => {
+      const open = isOpen(c.id, save.cups), best = save.cups[c.id];
+      const box = el("article"), b = el("button", open ? "Start" : "Locked", "plain solid");
+      b.disabled = !open;
+      b.setAttribute("aria-label", `${open ? "Start" : "Locked"}: ${c.name}`);
+      b.addEventListener("click", () => go(c.id));
+      const text = el("div");
+      text.append(el("b", c.name), el("p", open ? c.about : `Finish in the first three in the ${CUPS[i - 1]!.name} to open it.`), el("small", `1st ${rupees(c.prize[0])} · 2nd ${rupees(c.prize[1])} · 3rd ${rupees(c.prize[2])}${best ? ` · Your best: ${nth(best)}` : ""}`));
+      box.append(text, b);
+      return box;
+    }));
+    $("parts").replaceChildren(...PARTS.map((p) => {
+      const level = save.tune[p.id], price = p.prices[level];
+      const box = el("article"), text = el("div"), dots = el("span", "", "dots");
+      dots.append(...Array.from({ length: LEVELS }, (_, i) => el("i", "", i < level ? "on" : "")));
+      dots.setAttribute("role", "img");
+      dots.setAttribute("aria-label", `Level ${level} of ${LEVELS}`);
+      text.append(el("b", p.name), el("small", p.about), dots);
+      const b = el("button", price ? rupees(price) : "Best", "plain solid");
+      b.disabled = !price || save.money < price;
+      b.setAttribute("aria-label", price ? `${p.name} level ${level + 1} for ${rupees(price)}` : `${p.name}: best level`);
+      b.addEventListener("click", () => buy(p.id));
+      box.append(text, b);
+      return box;
+    }));
+    this.purse(save.money);
+  }
+  raceBar(r: Race | null) {
+    $("racebar").hidden = !r;
+    document.body.classList.toggle("racing", !!r);
+    if (!r) return;
+    const t = Math.max(0, r.me.time ?? r.clock);
+    set("rb-place", String(r.place));
+    set("rb-lap", r.cup.laps > 1 ? `Lap ${r.lapNow}/${r.cup.laps}` : `${Math.max(0, Math.min(99, Math.floor((r.me.total / r.distance) * 100)))}%`);
+    set("rb-time", clock(t));
+  }
+  count(text: string) {
+    $("count").textContent = text;
+    replay($("count"));
+  }
+  /** Short name in the middle of the top, like the names of the streets. */
+  banner(text: string) {
+    this.place.textContent = text;
+    replay(this.place);
+  }
+  podium(r: Race, prize: number, opened: string) {
+    const place = r.order().indexOf(r.me) + 1;
+    $("p-title").textContent = place === 1 ? "You won!" : place <= 3 ? `${nth(place)} place!` : "You lost this one";
+    $("p-text").textContent = opened || (place === 1 ? `${r.cup.name} is yours.` : place <= 3 ? "A medal! One more try for the gold?" : "Finish in the first three to win money. A better engine helps.");
+    $("p-list").replaceChildren(...r.order().map((q) => {
+      const li = document.createElement("li"), n = document.createElement("span"), t = document.createElement("span");
+      n.textContent = q.name;
+      t.textContent = q.time === null ? "on the road" : clock(q.time);
+      if (q === r.me) li.className = "me";
+      li.append(n, t);
+      return li;
+    }));
+    $("p-prize").textContent = prize ? `+ ₹${prize.toLocaleString("en-IN")}` : "No prize this time";
+    this.screen("podium");
+  }
+
+  update(dt: number, p: { x: number; z: number; heading: number; speed: number; drift: number; level: 0 | 1 | 2; drifting: boolean; boosting: boolean }, dots: readonly Dot[], city = true) {
     const kmh = Math.round(p.speed * 3.6);
     if (kmh !== this.shown) {
       this.shown = kmh;
@@ -181,7 +256,7 @@ export class Hud {
     }
     if (this.tipTimer > 0 && (this.tipTimer -= dt) <= 0) this.tip.classList.remove("on");
     if (this.speechTimer > 0 && (this.speechTimer -= dt) <= 0) this.speech.classList.remove("on");
-    this.whereAmI(dt, p.x, p.z);
+    if (city) this.whereAmI(dt, p.x, p.z);
     this.mapTimer -= dt;
     if (this.mapTimer <= 0) {
       this.mapTimer = 1 / 20;
@@ -228,6 +303,18 @@ export class Hud {
     // The map turns, so "up" is always the way you are facing.
     g.rotate(heading + Math.PI);
     g.drawImage(this.mapImage, -x - 260, -z - 260, 520, 520);
+    if (this.track) {
+      g.beginPath();
+      this.track.forEach((q, i) => (i ? g.lineTo(q.x - x, q.z - z) : g.moveTo(q.x - x, q.z - z)));
+      g.closePath();
+      g.lineJoin = "round";
+      g.strokeStyle = "#a3222c";
+      g.lineWidth = 9;
+      g.stroke();
+      g.strokeStyle = "#ffd23f";
+      g.lineWidth = 5;
+      g.stroke();
+    }
     for (const d of dots) {
       // Things outside the map are shown at its edge.
       let dx = d.x - x, dz = d.z - z;
@@ -264,6 +351,13 @@ export class Hud {
     g.fill();
     g.restore();
   }
+}
+
+const nth = (n: number) => `${n}${["st", "nd", "rd"][n - 1] ?? "th"}`;
+const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+function set(id: string, text: string) {
+  const e = $(id);
+  if (e.textContent !== text) e.textContent = text;
 }
 
 /** Start a CSS animation again from its first frame. */

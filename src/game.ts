@@ -6,8 +6,9 @@ import type { Quality } from "./quality";
 import { Chase } from "./render/chase";
 import { Markers } from "./render/markers";
 import { Memories } from "./render/memories";
-import { Movers } from "./render/movers";
+import { Movers, worldAt } from "./render/movers";
 import type { Actor } from "./render/people";
+import { RaceView } from "./render/race";
 import { RickshawModel } from "./render/rickshaw-model";
 import { rickshawArt } from "./render/signs";
 import { Skids } from "./render/skids";
@@ -17,14 +18,15 @@ import { WORLD } from "./render/surfaces";
 import { softDot } from "./render/textures";
 import { HORNS, load, PAINTS, store, wipe, type HornId, type Save } from "./save";
 import { CHOWK, createPlan, SPAWN } from "./sim/plan";
-import { clamp, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules } from "./sim/rickshaw";
-import { CHAPTERS, FARES, MOON_PADS, PADS, Rides, STORY_ORDER, type MemoryWorld, type PieceKind, type Result, type RideEvent, type StoryId, type Waiting } from "./sim/rides";
+import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, tuned, type CupId, type PartId, type RaceEvent } from "./sim/race";
+import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules } from "./sim/rickshaw";
+import { CHAPTERS, FARES, MOON_PADS, PADS, Rides, STORIES, STORY_ORDER, type MemoryWorld, type PieceKind, type Result, type RideEvent, type StoryId, type Waiting } from "./sim/rides";
 import { Traffic, VEHICLES } from "./sim/traffic";
 import { World } from "./sim/world";
 import { GULAL, powder } from "./render/worlds";
 import { Hud, type Dot } from "./ui/hud";
 
-type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait";
+type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium";
 const IDLE: DriveInput = { steer: 0, throttle: 0, drift: false };
 const RULES: Record<MemoryWorld, Rules> = {
   1: STREET,
@@ -45,6 +47,8 @@ const SPARKS: Record<PieceKind, readonly [string, string]> = {
   diya: ["#ffb03a", "#ffe08a"], bottle: ["#8ff6e0", "#ffffff"], star: ["#ffd21f", "#ff8fd0"], paint: ["#ffffff", "#ffd21f"], bell: ["#ffd98a", "#ffffff"],
   coin: ["#ffe04a", "#22e0ff"], calf: ["#ff8fb0", "#ffe08a"], reel: ["#ffffff", "#ffc93a"], satellite: ["#5fe0ff", "#ffffff"],
 };
+/** The name of every world, shown when a race drives into it. */
+const TITLES = Object.fromEntries(STORY_ORDER.map((id) => [STORIES[id].world, STORIES[id].title])) as Record<MemoryWorld, string>;
 const FARE_VOICE = [310, 190, 210, 280, 170, 430];
 /** From best picture to fastest picture. "auto" walks down this list on slow devices. */
 const LEVELS: readonly [Quality, number][] = [["high", 1], ["high", 0.8], ["medium", 1], ["medium", 0.8], ["low", 1], ["low", 0.75]];
@@ -66,6 +70,8 @@ export class Game {
   private readonly markers: Markers;
   private readonly souvenirs: Souvenirs;
   private readonly skids = new Skids();
+  private readonly raceView: RaceView;
+  private race: Race | null = null;
   private readonly hud = new Hud(this.plan);
   private readonly sound = new Sound();
   private readonly input: Input;
@@ -94,16 +100,18 @@ export class Game {
   constructor(canvas: HTMLCanvasElement) {
     this.stage = new Stage(canvas, this.plan, this.small);
     const paint = PAINTS.find((p) => p.id === this.save.paint)!;
-    this.model = new RickshawModel(rickshawArt(), this.small, paint);
+    const art = rickshawArt();
+    this.model = new RickshawModel(art, this.small, paint);
     this.traffic = new Traffic(this.plan, this.small ? 22 : 30, this.small ? 40 : 76);
     const dot = softDot();
     this.movers = new Movers(this.traffic, this.plan.props, this.world, dot, this.small);
     this.memories = new Memories(this.plan, this.movers.smoke, dot, this.small);
     this.markers = new Markers(this.world, this.movers.smoke, this.small);
     this.souvenirs = new Souvenirs(dot, this.memories.pointScale, this.small);
+    this.raceView = new RaceView(this.world, this.movers.smoke, art, this.small);
     const loose = new Group();
     loose.add(this.model.root, this.skids.mesh);
-    this.stage.add(this.movers.group, this.memories.group, this.markers.group, this.souvenirs.group, loose);
+    this.stage.add(this.movers.group, this.memories.group, this.markers.group, this.souvenirs.group, this.raceView.group, loose);
     this.rides = new Rides(this.plan, this.save);
     this.keepsakes();
     this.markers.takePhotos(this.stage.renderer, this.stage.scene.environment);
@@ -111,7 +119,7 @@ export class Game {
     this.input = new Input(this.hud, {
       horn: () => this.horn(),
       recover: () => this.recover(),
-      pause: () => (this.mode === "garage" ? this.closeGarage() : this.togglePause()),
+      pause: () => (this.mode === "garage" ? this.closeGarage() : this.mode === "race" ? this.closeRaces() : this.togglePause()),
       mute: () => this.hud.muted(this.sound.toggle()),
       touch: () => this.hud.touch(),
       keys: () => this.hud.isTouch && this.hud.touch(false),
@@ -120,6 +128,7 @@ export class Game {
         else if (this.mode === "pause") this.togglePause();
         else if (this.mode === "garage") this.closeGarage();
         else if (this.mode === "result") this.driveOn();
+        else if (this.mode === "podium") this.again();
       },
     });
     this.level = this.startLevel();
@@ -165,6 +174,16 @@ export class Game {
     on("open-garage-1", () => this.openGarage());
     on("open-garage-2", () => this.openGarage());
     on("g-ok", () => this.closeGarage());
+    on("open-race-1", () => this.openRaces());
+    on("open-race-2", () => this.openRaces());
+    on("race-ok", () => this.closeRaces());
+    on("p-again", () => this.again());
+    on("p-shop", () => this.afterRace(() => this.openRaces()));
+    on("p-city", () => this.afterRace(() => this.go("play")));
+    on("quit-race", () => {
+      this.endRace();
+      this.togglePause();
+    });
     on("r-ok", () => this.driveOn());
     on("music", () => this.hud.label("music", this.sound.music.toggle() ? "Music: on" : "Music: off"));
     on("quality", () => {
@@ -176,6 +195,7 @@ export class Game {
       this.resize();
     });
     on("restart", () => {
+      this.endRace();
       this.endRide();
       this.player.place(SPAWN.x, SPAWN.z, SPAWN.heading);
       this.savePose();
@@ -193,6 +213,7 @@ export class Game {
         this.hud.label("wipe", "Tap again to erase everything");
         return;
       }
+      this.endRace();
       this.endRide();
       const quality = this.save.quality;
       this.save = { ...wipe(), quality };
@@ -238,6 +259,8 @@ export class Game {
     this.wiping = false;
     this.hud.label("wipe", "Start the whole story again");
     this.hud.show("leave", this.rides.state === "riding");
+    this.hud.show("quit-race", !!this.race);
+    this.hud.show("open-race-2", !this.race);
     this.sound.pause(this.mode === "pause");
   }
   private openGarage() {
@@ -276,12 +299,16 @@ export class Game {
     if (this.mode !== "result") return;
     // Room for an ad between two stories, but never after the very first ones.
     if (this.save.done.length < 3) return this.nextRide();
+    this.shortBreak(() => this.nextRide());
+  }
+  /** Room for an ad. CrazyGames decides if there is one. */
+  private shortBreak(next: () => void) {
     this.go("wait");
     portal.pauseForAd((on) => {
       this.sound.silence("ad", on);
       // A very late ad: do not let anyone drive behind it.
       if (on && this.mode === "play") this.togglePause();
-    }, () => this.nextRide());
+    }, next);
   }
   private nextRide() {
     this.go("play");
@@ -295,7 +322,157 @@ export class Game {
     } else if (!this.taught.all && (this.taught.all = true)) this.hud.say("The city is yours now. Every passenger can ride again.", 6);
   }
 
+  /* ------------------------------------------------------------------- races */
+
+  private openRaces() {
+    this.sound.start();
+    this.sound.pause(false);
+    if (this.mode !== "race") this.from = this.mode === "title" ? "title" : "play";
+    this.cups();
+    this.go("race");
+  }
+  private closeRaces() {
+    if (this.mode === "race") this.go(this.from === "title" ? "title" : "play");
+  }
+  private cups() {
+    this.hud.races(this.save, (id) => this.startRace(id), (id) => this.buyPart(id));
+  }
+  private buyPart(id: PartId) {
+    const s = this.save, price = PARTS.find((p) => p.id === id)!.prices[s.tune[id]];
+    if (!price || s.money < price) return this.sound.crash(3);
+    s.money -= price;
+    s.tune[id]++;
+    store(s);
+    this.sound.coin();
+    this.sound.boost(2);
+    this.cups();
+  }
+
+  startRace(id: CupId, seed?: number) {
+    if (!isOpen(id, this.save.cups)) return;
+    this.endRace();
+    this.endRide();
+    this.later = [];
+    this.sound.start();
+    this.sound.pause(false);
+    const cup = CUPS.find((c) => c.id === id)!;
+    this.traffic.clear(true);
+    this.player.rules = STREET;
+    // The racing engine is only in the rickshaw while a race is on.
+    this.race = new Race(cup, this.world, this.player, tuned(this.save.tune), seed);
+    this.world.fences = this.race.track.barriers;
+    this.raceView.open(this.race);
+    this.hud.track = this.race.track.spots;
+    this.savePose();
+    this.chase.snap(this.player);
+    this.go("play");
+    this.hud.setGoal("");
+    this.hud.hush();
+    this.hud.raceBar(this.race);
+    this.hud.banner(cup.name);
+    this.sound.music.play("today");
+    this.sound.music.energy = 1;
+    if (!this.save.races) this.hud.say("Follow the arrow through the gates. Finish in the first three to win money!", 6);
+  }
+  /** Back to an ordinary day in the city. */
+  private endRace() {
+    if (!this.race) return;
+    this.race = null;
+    this.later = [];
+    this.traffic.clear(false);
+    this.world.fences = [];
+    this.raceView.close();
+    this.player.tune = { ...ORDINARY };
+    this.player.rules = STREET;
+    this.player.boost = 0;
+    this.hud.track = null;
+    this.hud.raceBar(null);
+    this.hud.purse(this.save.money);
+    this.stage.close(this.player.x, this.player.z);
+    this.solid();
+    this.sound.music.play("today");
+    this.sound.music.energy = 0.3 + 0.7 * (this.save.done.length / STORY_ORDER.length);
+  }
+  private again() {
+    if (this.mode !== "podium" || !this.race) return;
+    const id = this.race.cup.id;
+    this.afterRace(() => this.startRace(id));
+  }
+  private afterRace(next: () => void) {
+    if (this.mode !== "podium") return;
+    this.endRace();
+    if (this.save.races < 2) next();
+    else this.shortBreak(next);
+  }
+
+  private onRace(e: RaceEvent) {
+    const p = this.player, r = this.race!;
+    switch (e.type) {
+      case "count":
+        this.hud.count(String(e.left));
+        this.sound.count(e.left);
+        if (e.left === 1) this.after(1, () => {
+          this.hud.count("GO!");
+          this.sound.count(0);
+        });
+        return;
+      case "gate": {
+        // Straight from one world into the next, without stopping.
+        this.stage.open(e.world, p.x, p.z);
+        if (e.world === WORLD.holi) this.stage.paint = 1;
+        this.solid();
+        this.sound.wave();
+        this.sound.music.play(TUNES[e.world]);
+        this.chase.kick(0.2);
+        this.hud.banner(TITLES[e.world]);
+        return;
+      }
+      case "strip":
+        if (!e.me) return;
+        this.sound.boost(1);
+        return;
+      case "bump":
+        return this.hit(e.force, e.x, e.z);
+      case "lap":
+        this.sound.piece(4);
+        return this.hud.say(e.lap === r.cup.laps ? "Last lap!" : `Lap ${e.lap}`, 2);
+      case "place":
+        return;
+      case "back":
+        this.savePose();
+        this.chase.snap(p);
+        return this.hud.say("Back on the track!", 2);
+      case "finish": {
+        const s = this.save, prize = prizeFor(r.cup, e.place), was = CUPS.filter((c) => isOpen(c.id, s.cups)).length;
+        s.races++;
+        s.money += prize;
+        s.cups[r.cup.id] = Math.min(s.cups[r.cup.id] ?? 9, e.place);
+        store(s);
+        const opened = CUPS.filter((c) => isOpen(c.id, s.cups))[was];
+        for (let k = 0; k < (e.place <= 3 ? 6 : 0); k++) this.after(k * 0.28, () => {
+          this.memories.firework(p.x + Math.sin(p.heading) * 40 + (Math.random() - 0.5) * 50, 26 + Math.random() * 14, p.z + Math.cos(p.heading) * 40 + (Math.random() - 0.5) * 50, 0.9);
+          this.sound.boom(30);
+        });
+        this.after(1.6, () => {
+          this.hud.podium(r, prize, opened ? `New cup open: ${opened.name}!` : "");
+          this.go("podium");
+          if (e.place <= 3) this.sound.fanfare(4 - e.place);
+          else this.sound.lost();
+          if (prize) this.after(0.6, () => {
+            this.sound.coin();
+            this.hud.purse(s.money);
+          });
+        });
+      }
+    }
+  }
+
   private recover() {
+    if (this.race) {
+      this.race.put(this.race.me);
+      this.savePose();
+      return this.chase.snap(this.player);
+    }
     if (this.rides.state === "boarding" || this.rides.state === "leaving") return;
     this.player.recover();
     this.savePose();
@@ -576,9 +753,10 @@ export class Game {
 
   private step(raw: DriveInput) {
     const p = this.player;
-    const still = this.rides.state === "boarding" || this.rides.state === "leaving" || this.mode !== "play";
+    const race = this.race;
+    const still = (race && !race.running) || this.rides.state === "boarding" || this.rides.state === "leaving" || this.mode !== "play";
     const input = still ? IDLE : raw;
-    if (this.mode === "play" || this.mode === "result" || this.mode === "garage") {
+    if (this.mode === "play" || this.mode === "result" || this.mode === "podium" || (this.mode === "garage" && !race)) {
       if (still) {
         p.vx *= 0.86;
         p.vz *= 0.86;
@@ -589,7 +767,12 @@ export class Game {
       this.react(p.events);
       p.events.length = 0;
     }
-    if (this.mode === "play") {
+    if (race && (this.mode === "play" || this.mode === "podium")) {
+      this.raceView.save(race);
+      race.step((x, z) => raceRules(worldAt(x, z) as MemoryWorld | 0));
+      p.rules = raceRules(worldAt(p.x, p.z) as MemoryWorld | 0);
+      for (const e of race.events.splice(0)) this.onRace(e);
+    } else if (this.mode === "play") {
       this.rides.step(STEP, { x: p.x, y: p.y, z: p.z, speed: Math.hypot(p.vx, p.vz) });
       for (const e of this.rides.events.splice(0)) this.onRide(e);
       this.help(input);
@@ -668,6 +851,7 @@ export class Game {
         for (let k = 0; k < 14; k++) this.shard(p.x, 0.5, p.z, { spread: 7, up: 5, size: 0.1, life: 0.9, fall: 9, color: ["#ff4d4d", "#ffd21f", "#2bb3ff", "#43d17a"][k % 4]! });
       } else if (e.type === "splash") {
         this.sound.splash();
+        if (this.race) this.race.put(this.race.me);
         this.spray(this.prev.x, -1.1, this.prev.z, 40, 8);
         this.savePose();
         this.chase.snap(p);
@@ -793,20 +977,21 @@ export class Game {
       const speed = Math.hypot(p.vx, p.vz);
       m.update(dt, { forward: p.forward, steer: p.steer, braking: input.throttle < 0 || this.rides.state === "boarding", lean: this.lean, night: this.stage.mood.night, honk: false });
       this.moveGuest(dt, pose);
-      this.markers.update(dt, this.rides, { ...pose, speed }, this.mode === "play" || this.mode === "result", this.mode === "play", cam.position);
+      this.markers.update(dt, this.rides, { ...pose, speed }, !this.race && (this.mode === "play" || this.mode === "result"), this.mode === "play" && this.race?.me.time == null, cam.position, this.race ? this.race.track.at(this.race.me.total + 24) : null);
+      if (this.race) this.raceView.update(dt, k, this.race, this.stage.mood.night, cam.position);
       const l = Math.hypot(pose.x - cam.position.x, pose.z - cam.position.z) || 1;
       this.movers.update(this.time, dt, { x: cam.position.x, z: cam.position.z, dx: (pose.x - cam.position.x) / l, dz: (pose.z - cam.position.z) / l, far: this.small ? 130 : 190 });
       this.movers.puffs.update(dt);
       this.movers.smoke.update(dt, this.stage.pixels, cam.fov);
       this.memories.pointScale.value = this.stage.pixels / (2 * Math.tan((cam.fov * Math.PI) / 360));
-      this.memories.update(this.stage.world, this.stage.depth, dt, { x: pose.x, z: pose.z, heading: pose.heading, speed });
+      this.memories.update(this.stage.world, this.stage.from, this.stage.depth, dt, { x: pose.x, z: pose.z, heading: pose.heading, speed });
       this.souvenirs.update(this.time, this.stage.world);
       this.stage.update(dt, pose.x, pose.z);
       this.sound.drive({ speed: Math.abs(p.forward), throttle: input.throttle, slide: Math.abs(p.slide), grounded: p.grounded, boost: p.boost > 0 });
 
       if (this.mode === "title") this.chase.title(this.time, pose);
       else if (this.mode === "garage") this.chase.showroom(this.time, pose);
-      else if (this.mode === "result" || this.rides.state === "boarding" || this.rides.state === "leaving" || (this.guest?.at === "bye" && this.rides.state === "free" && this.later.length > 0 && this.guest.who.story)) {
+      else if (this.mode === "result" || this.mode === "podium" || this.rides.state === "boarding" || this.rides.state === "leaving" || (this.guest?.at === "bye" && this.rides.state === "free" && this.later.length > 0 && this.guest.who.story)) {
         const s = this.guest && this.guest.at !== "seat" ? (this.guest.at === "road" ? this.guest.who.from : this.guest.who.to) : null;
         // Look from the road side, so the passenger is always in the picture.
         const side = s ? Math.sign((s.px - pose.x) * Math.cos(pose.heading) - (s.pz - pose.z) * Math.sin(pose.heading)) || 1 : 1;
@@ -814,13 +999,15 @@ export class Game {
       } else this.chase.follow(dt, pose, p);
       if (this.mode === "play") this.hud.update(dt, {
         x: pose.x, z: pose.z, heading: pose.heading, speed, drift: p.driftTime / TUNE.charge[1], level: p.driftLevel, drifting: p.drifting, boosting: p.boost > 0,
-      }, this.dots());
+      }, this.dots(), !this.race);
+      if (this.race) this.hud.raceBar(this.race);
     }
     this.stage.render(cam, this.chase.calm ? 0 : p.boost > 0 ? 1 : clamp((Math.abs(p.forward) - 14) / 30, 0, 0.18));
   }
 
   /** What the round map shows. */
   private dots(): Dot[] {
+    if (this.race) return this.race.racers.filter((r) => r.bot).map((r, i) => ({ x: r.car.x, z: r.car.z, color: RIVALS[i]!.body }));
     const r = this.rides.ride;
     if (r) {
       const out: Dot[] = r.story ? r.spots.filter((_, i) => !r.got[i]).map((q) => ({ x: q.x, z: q.z, color: "#ffd23f" })) : [];

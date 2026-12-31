@@ -106,27 +106,27 @@ export function skyLights(r: WebGLRenderer): Record<WorldId, Texture> {
 function waterMaterial(sea: boolean): ShaderMaterial {
   return new ShaderMaterial({
     side: DoubleSide, transparent: sea,
-    uniforms: { ...SKY, ...U, center: { value: new Vector2() } },
+    uniforms: { ...SKY, ...U, center: { value: new Vector2() }, uEbb: { value: 0 } },
     defines: sea ? { SEA: 1 } : {},
     vertexShader: /* glsl */ `
-      varying vec3 w; uniform vec2 center; uniform vec4 uWipe; uniform float uTime, uWater;
+      varying vec3 w; uniform vec2 center; uniform vec4 uWipe; uniform float uTime, uWater, uEbb;
       void main(){
         vec3 p = position;
         #ifdef SEA
           vec2 u = position.xz * 2.0; p.xz = center + sign(u) * (abs(u) * 40.0 + pow(abs(u), vec2(4.0)) * 620.0);
-          float d = distance(p.xz, uWipe.xy) - uWipe.z;
+          float d = distance(p.xz, uWipe.xy) - uWipe.z; if (uEbb > 0.5) d = -d;
           p.y = mix(-0.5, uWater, smoothstep(0.0, -14.0, d));
           p.y += 0.12 * sin(p.x * 0.33 + uTime * 1.1) + 0.1 * sin(p.z * 0.4 - uTime * 0.9 + p.x * 0.1) + 0.05 * sin((p.x + p.z) * 0.9 + uTime * 1.7);
         #endif
         vec4 q = modelMatrix * vec4(p, 1.0); w = q.xyz; gl_Position = projectionMatrix * viewMatrix * q;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec3 w; uniform vec3 deep, shallow, uFogColor, uFogSun; uniform vec2 uFog; uniform vec4 uWipe; uniform sampler2D uDetail, uWall; uniform float uWater; ${SKY_COLOR}
+      varying vec3 w; uniform vec3 deep, shallow, uFogColor, uFogSun; uniform vec2 uFog; uniform vec4 uWipe; uniform sampler2D uDetail, uWall; uniform float uWater, uEbb; ${SKY_COLOR}
       float hgt(vec2 p){ return texture2D(uDetail, p * 0.021 + uTime * vec2(0.006, 0.004)).g * 0.55 + texture2D(uDetail, p * 0.075 - uTime * vec2(0.011, -0.007)).g * 0.42 + texture2D(uDetail, p * 0.23 + uTime * vec2(0.014, 0.022)).g * 0.2; }
       void main(){
         float md = distance(w.xz, uWipe.xy) - uWipe.z;
         #ifdef SEA
-          if (md > 0.0) discard;
+          if (uEbb > 0.5 ? md < 0.0 : md > 0.0) discard;
         #endif
         vec3 ray = w - cameraPosition; float len = length(ray); ray /= len;
         float e = 0.35; float h0 = hgt(w.xz);
@@ -173,7 +173,9 @@ export class Sea {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
   }
-  update(x: number, z: number) {
+  /** `ebb`: the sea is only left outside the wave, because the next world has already come. */
+  update(x: number, z: number, ebb: boolean) {
+    this.mat.uniforms.uEbb!.value = ebb ? 1 : 0;
     (this.mat.uniforms.center!.value as Vector2).set(Math.round(x), Math.round(z));
   }
 }

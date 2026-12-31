@@ -79,6 +79,19 @@ export class Traffic {
     }
   }
 
+  /** Close the streets for a race, or open them again. People stay on the footpaths and watch. */
+  clear(on: boolean) {
+    if (on && !this.away) {
+      this.away = [this.vehicles, this.cows];
+      this.vehicles = [];
+      this.cows = [];
+    } else if (!on && this.away) {
+      [this.vehicles, this.cows] = this.away;
+      this.away = null;
+    }
+  }
+  private away: [Vehicle[], Cow[]] | null = null;
+
   step(dt: number, player: { x: number; y: number; z: number; speed: number }) {
     for (const v of this.vehicles) this.stepVehicle(v, dt, player);
     for (const c of this.cows) this.stepCow(c, dt, player);

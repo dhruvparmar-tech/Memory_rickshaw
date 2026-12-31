@@ -1,6 +1,7 @@
 /** What the game remembers between visits. Kept in this browser, or in the CrazyGames account. */
 import type { Paint } from "./render/rickshaw-model";
 import { STORY_ORDER, type StoryId } from "./sim/rides";
+import { LEVELS, PARTS, STOCK, type CupId, type Workshop } from "./sim/race";
 import type { QualityChoice } from "./quality";
 import { storage } from "./portal";
 
@@ -33,9 +34,14 @@ export interface Save {
   horn: HornId;
   owned: string[];
   quality: QualityChoice;
+  /** Levels of the racing engine. Rides never use it. */
+  tune: Workshop;
+  /** Best place in every cup. */
+  cups: Partial<Record<CupId, number>>;
+  races: number;
 }
 const KEY = "memory-rickshaw:save";
-const fresh = (): Save => ({ money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto" });
+const fresh = (): Save => ({ money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0 });
 
 export function load(): Save {
   try {
@@ -48,6 +54,10 @@ export function load(): Save {
     s.money = Number.isFinite(s.money) ? Math.max(0, Math.floor(s.money)) : 0;
     s.fares = Number.isFinite(s.fares) ? s.fares : 0;
     s.stars = s.stars && typeof s.stars === "object" ? s.stars : {};
+    const t = (s.tune && typeof s.tune === "object" ? s.tune : {}) as Partial<Workshop>;
+    s.tune = Object.fromEntries(PARTS.map((p) => [p.id, Math.max(0, Math.min(LEVELS, Math.floor(Number(t[p.id])) || 0))])) as Workshop;
+    s.cups = s.cups && typeof s.cups === "object" ? s.cups : {};
+    s.races = Number.isFinite(s.races) ? s.races : 0;
     if (!PAINTS.some((p) => p.id === s.paint) || !s.owned.includes(s.paint)) s.paint = "classic";
     if (!HORNS.some((h) => h.id === s.horn) || !s.owned.includes(s.horn)) s.horn = "city";
     if (!["auto", "high", "medium", "low"].includes(s.quality)) s.quality = "auto";

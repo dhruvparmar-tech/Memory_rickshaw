@@ -19,6 +19,8 @@ export class World {
 
   /** Things that only stand there sometimes, like toy blocks or a lighthouse. */
   extras: CircleCollider[] = [];
+  /** Barriers that close streets during a race. */
+  fences: BoxCollider[] = [];
 
   constructor(readonly plan: CityPlan) {
     for (const b of plan.boxes) {
@@ -79,7 +81,7 @@ export class World {
     out.nz = 0;
     for (let pass = 0; pass < 2; pass++) {
       const k = key(Math.floor(out.x / CELL), Math.floor(out.z / CELL));
-      for (const b of this.boxGrid.get(k) ?? []) {
+      for (const b of this.fences.length ? [...(this.boxGrid.get(k) ?? []), ...this.fences] : (this.boxGrid.get(k) ?? [])) {
         if (y >= b.y1 - 0.05 || y + 1.9 <= b.y0) continue;
         const px = Math.max(b.x0, Math.min(out.x, b.x1));
         const pz = Math.max(b.z0, Math.min(out.z, b.z1));

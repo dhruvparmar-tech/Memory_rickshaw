@@ -26,6 +26,7 @@
       <p class="lead">Every passenger carries a memory. Give them a seat, and the whole city becomes it.</p>
       <div class="row">
         <button id="drive" class="big">Drive</button>
+        <button id="open-race-1" class="big race">Race</button>
         <button id="open-garage-1" class="plain solid">Garage</button>
       </div>
       <ul id="album" aria-label="Passengers you have helped"></ul>
@@ -39,6 +40,8 @@
         <p id="place" aria-live="polite"></p>
         <p id="tip" role="status"></p>
       </div>
+      <div id="racebar" hidden><p><b id="rb-place">7</b><span>/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
+      <div id="count" aria-live="assertive"></div>
       <div id="chapter" aria-live="polite"><small id="chapter-who"></small><b id="chapter-name"></b></div>
       <div id="tools">
         <button id="back" aria-label="Back to the road" title="Back to the road (R)">
@@ -64,10 +67,12 @@
         <button id="resume" class="big">Keep driving</button>
         <div class="grid">
           <button id="open-garage-2" class="plain solid">Garage</button>
+          <button id="open-race-2" class="plain solid">Race</button>
           <button id="quality" class="plain solid">Graphics: auto</button>
           <button data-mute class="plain solid"><span>Sound: on</span></button>
           <button id="music" class="plain solid">Music: on</button>
         </div>
+        <button id="quit-race" class="plain" hidden>Leave the race</button>
         <button id="leave" class="plain" hidden>Let the passenger out here</button>
         <button id="restart" class="plain">Go back to the clock tower</button>
         <button id="wipe" class="plain">Start the whole story again</button>
@@ -91,6 +96,38 @@
         <p id="r-pay"></p>
         <p id="r-gift"></p>
         <button id="r-ok" class="big">Drive on</button>
+      </div>
+    </section>
+
+    <section id="race" class="screen" aria-label="Races" inert>
+      <div class="plate">
+        <header><h2 class="paint">Races</h2><p class="purse">₹<b id="race-money">0</b></p></header>
+        <div class="two">
+          <div>
+            <h3>Cups</h3>
+            <div id="cups"></div>
+          </div>
+          <div>
+            <h3>Race workshop</h3>
+            <div id="parts"></div>
+            <p class="note">Racing parts work only in races. For rides you always drive the ordinary engine.</p>
+          </div>
+        </div>
+        <button id="race-ok" class="plain solid">Back</button>
+      </div>
+    </section>
+
+    <section id="podium" class="screen" aria-label="Race finished" inert>
+      <div class="plate">
+        <h2 id="p-title" class="paint"></h2>
+        <p id="p-text"></p>
+        <ol id="p-list"></ol>
+        <p id="p-prize"></p>
+        <div class="row">
+          <button id="p-again" class="big">Race again</button>
+          <button id="p-shop" class="plain solid">Cups and workshop</button>
+          <button id="p-city" class="plain solid">Back to the city</button>
+        </div>
       </div>
     </section>
 

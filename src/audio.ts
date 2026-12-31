@@ -185,6 +185,13 @@ export class Sound {
     this.burst(0.07, 3200, 1400, 0.5, "bandpass");
     this.burst(0.05, 900, 500, 0.4, "lowpass");
   }
+  /** Three, two, one… and a higher one for GO. */
+  count(left: number) {
+    for (const o of [1, 2]) this.note((left ? 440 : 880) * o, 0, left ? 0.18 : 0.7, 0.14 / o, "square", 3200);
+  }
+  lost() {
+    [392, 370, 349, 294].forEach((f, i) => this.note(f, i * 0.2, i === 3 ? 0.7 : 0.2, 0.11, "triangle", 3000));
+  }
   rocket() {
     for (const at of [0, 0.3, 0.6]) this.note(880, at, 0.12, 0.08, "sine", 6000);
     if (this.ctx) setTimeout(() => this.burst(4.5, 160, 900, 0.6, "lowpass"), 900);

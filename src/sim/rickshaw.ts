@@ -43,6 +43,9 @@ export type DriveEvent =
 
 /** Every memory has its own rules: the sea floats, toy town bounces. */
 export interface Rules { sea: boolean; gravity: number; bounce: number; pads: readonly { x: number; z: number; r: number }[]; /** How hard the pads throw. */ lift?: number; /** Less than 1 is slippery. */ grip?: number }
+/** A racing engine. Rides always use the ordinary one: all numbers 1. */
+export interface Tune { top: number; power: number; grip: number }
+export const ORDINARY: Readonly<Tune> = { top: 1, power: 1, grip: 1 };
 export const STREET: Rules = { sea: false, gravity: 24, bounce: 1.25, pads: [] };
 
 const BODY: readonly { at: number; r: number }[] = [
@@ -73,6 +76,7 @@ export class Rickshaw {
   airTime = 0;
   events: DriveEvent[] = [];
   rules: Rules = STREET;
+  tune: Tune = { ...ORDINARY };
   /** Game time, for the waves. */
   time = 0;
   floating = false;
@@ -100,6 +104,10 @@ export class Rickshaw {
     this.grounded = true;
   }
 
+  /** Stand on the flyover instead of under it. */
+  lift() {
+    this.y = this.world.groundHeight(this.x, this.z, 9);
+  }
   /** A push from a turbo gate. */
   turbo(seconds: number) {
     this.boost = Math.max(this.boost, seconds);
@@ -126,12 +134,12 @@ export class Rickshaw {
 
     if (this.grounded) {
       const slow = !this.floating && (this.ground === "grass" || this.ground === "dirt") ? 0.8 : 1;
-      const top = (this.boost > 0 ? TUNE.boostSpeed : TUNE.topSpeed) * slow;
+      const top = (this.boost > 0 ? TUNE.boostSpeed : TUNE.topSpeed) * slow * this.tune.top;
       if (this.boost > 0 && f < top) f = Math.min(top, f + 30 * dt);
       else if (input.throttle > 0.02) {
         // Not "f < 0": after a bump, rounding can leave a speed of -0.0000001 and GO would do nothing.
         if (f < -0.05) f = Math.min(0, f + TUNE.brake * dt);
-        else if (f < top) f = Math.min(top, f + TUNE.engine * input.throttle * (1 - (f / top) ** 2 * 0.75) * dt);
+        else if (f < top) f = Math.min(top, f + TUNE.engine * this.tune.power * input.throttle * (1 - (f / top) ** 2 * 0.75) * dt);
       } else if (input.throttle < -0.02) {
         if (f > 0.05) f = Math.max(0, f + TUNE.brake * input.throttle * dt);
         else f = Math.max(-TUNE.reverseSpeed, f + 9 * input.throttle * dt);
@@ -140,7 +148,7 @@ export class Rickshaw {
 
       // Sideways grip. Part of the slide turns into forward speed so corners don't kill the fun.
       const before = Math.abs(r);
-      r *= Math.exp(-(this.drifting ? TUNE.driftGrip : TUNE.grip) * (this.floating ? 0.42 : (this.rules.grip ?? 1)) * dt);
+      r *= Math.exp(-(this.drifting ? TUNE.driftGrip : TUNE.grip) * (this.floating ? 0.42 : (this.rules.grip ?? 1)) * this.tune.grip * dt);
       if (f > 1) f = Math.min(Math.max(f, top), f + (before - Math.abs(r)) * (this.drifting ? 0.78 : 0.3));
     }
 

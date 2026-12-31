@@ -69,24 +69,38 @@ export class Stage {
     this.scene.add(...g);
   }
 
-  /** Open a memory: the wave starts at the rickshaw and runs through the city. */
-  open(world: WorldId, x: number, z: number) {
+  /** The world that the wave is running over: today, or in a race the memory before this one. */
+  from: WorldId = WORLD.today;
+  /** Open a memory: the wave starts at the rickshaw and runs through the city. If another memory is open, it runs over that one. */
+  open(world: WorldId, x: number, z: number, paint = 0) {
+    this.from = U.uFrom.value = this.wave.on && !this.wave.closing ? this.world : WORLD.today;
+    U.uPaintFrom.value = U.uPaint.value;
+    U.uLit.value.x = this.from ? (LIT[this.from] ?? 0.1) : 0.16;
+    U.uLampPower.value.x = this.from ? (LAMPS[this.from] ?? 0) : 0;
     this.world = world;
     this.wave = { on: true, t: 0, closing: false, from: 0 };
     U.uWipe.value.set(x, z, 0, world);
-    U.uWater.value = world === WORLD.ocean ? SEA_LEVEL : -9;
-    this.paint = U.uPaint.value = 0;
+    U.uWater.value = world === WORLD.ocean || this.from === WORLD.ocean ? SEA_LEVEL : -9;
+    this.paint = U.uPaint.value = paint;
     U.uLit.value.y = LIT[world] ?? 0.1;
     U.uLampPower.value.y = LAMPS[world] ?? 0;
   }
   /** Close it again: the wave runs back into the rickshaw. */
   close(x: number, z: number) {
     if (!this.wave.on) return;
+    this.leave();
     this.wave.closing = true;
     this.wave.t = 0;
     this.wave.from = Math.min(U.uWipe.value.z, 430);
     U.uWipe.value.x = x;
     U.uWipe.value.y = z;
+  }
+  /** The world before is completely gone. */
+  private leave() {
+    this.from = U.uFrom.value = WORLD.today;
+    U.uLit.value.x = 0.16;
+    U.uLampPower.value.x = 0;
+    if (this.world !== WORLD.ocean) U.uWater.value = -9;
   }
   get busy() {
     return this.wave.on && (this.wave.closing || this.wave.t < 3.2);
@@ -103,6 +117,7 @@ export class Stage {
       if (!w.closing) {
         r.z = Math.min(900, 2 + 34 * w.t + 34 * w.t * w.t * w.t ** 0.4);
         this.depth = smooth(w.t / 2.8);
+        if (this.from && r.z > 640) this.leave();
       } else {
         const k = Math.min(1, w.t / 2.6);
         r.x = x;
@@ -119,20 +134,21 @@ export class Stage {
       }
       this.applyMood();
     }
-    this.sea.mesh.visible = this.world === WORLD.ocean;
-    this.sea.update(x, z);
-    this.backdrop.today.visible = this.world === WORLD.today || this.world === WORLD.home || this.depth < 0.9;
+    this.sea.mesh.visible = this.world === WORLD.ocean || this.from === WORLD.ocean;
+    this.sea.update(x, z, this.world !== WORLD.ocean);
+    this.backdrop.today.visible = this.world === WORLD.today || this.world === WORLD.home || (!this.from && this.depth < 0.9);
   }
 
   private applyMood() {
-    let to = MOODS[this.world];
+    let to = MOODS[this.world], from = MOODS[this.from];
     if (this.world === WORLD.cinema) mixMood((to = this.film), MOODS[9], MOODS[0], U.uPaint.value);
-    mixMood(this.mood, MOODS[0], to, this.depth);
+    else if (this.from === WORLD.cinema) mixMood((from = this.film), MOODS[9], MOODS[0], U.uPaintFrom.value);
+    mixMood(this.mood, from, to, this.depth);
     applySky(this.mood);
     this.sun.color.copy(this.mood.sun);
     this.sun.intensity = this.mood.sunPower;
     this.sun.position.copy(this.mood.sunDir);
-    this.scene.environment = this.lights[this.depth > 0.5 && !(this.world === WORLD.cinema && U.uPaint.value > 0.5) ? this.world : 0];
+    this.scene.environment = this.lights[this.depth > 0.5 && !(this.world === WORLD.cinema && U.uPaint.value > 0.5) ? this.world : this.from];
     this.scene.environmentIntensity = this.mood.env * (1 - 0.35 * Math.sin(Math.PI * this.depth));
   }
 

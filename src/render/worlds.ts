@@ -79,12 +79,12 @@ function drift(m: Memories, dot: Texture, to: Group, o: { n: number; colors: rea
   const high = (o.high ?? 26).toFixed(1);
   const p = new Points(g, new ShaderMaterial({
     transparent: true, depthWrite: false, blending: o.shine ? AdditiveBlending : NormalBlending,
-    uniforms: { dot: { value: dot }, scale: m.pointScale, uWipe: U.uWipe, uTime: U.uTime },
-    vertexShader: `attribute vec3 tone; varying vec4 c; uniform float scale, uTime; uniform vec4 uWipe;
+    uniforms: { dot: { value: dot }, scale: m.pointScale, uWipe: U.uWipe, uTime: U.uTime, uSide: m.leaving },
+    vertexShader: `attribute vec3 tone; varying vec4 c; uniform float scale, uTime, uSide; uniform vec4 uWipe;
       void main(){ vec3 box = vec3(56.0, ${high}, 56.0); float k = fract(position.x * 91.7 + position.y * 37.1);
         vec3 p = position * box; p.y -= uTime * ${o.fall.toFixed(2)} * (0.6 + 0.8 * k); p.x += uTime * ${o.wind.toFixed(2)} + sin(uTime * (0.5 + k) + k * 40.0) * 1.1; p.z += cos(uTime * (0.4 + k * 0.7) + k * 70.0) * 1.1;
         vec3 at = vec3(cameraPosition.x, 0.0, cameraPosition.z) - vec3(box.x, 0.0, box.z) * 0.5; p = mod(p - at, box) + at;
-        float on = smoothstep(0.0, -8.0, distance(p.xz, uWipe.xy) - uWipe.z);
+        float d = distance(p.xz, uWipe.xy) - uWipe.z; float on = uSide > 1.5 ? 1.0 : smoothstep(0.0, -8.0, uSide > 0.5 ? -d : d);
         vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; float s = ${o.size.toFixed(3)} * (0.5 + k) * scale / max(0.4, -v.z);
         gl_PointSize = on < 0.01 ? 0.0 : clamp(s, 1.5, 34.0); float blink = ${o.shine ? "0.35 + 0.65 * max(0.0, sin(uTime * (1.0 + k * 2.0) + k * 60.0))" : "1.0"};
         c = vec4(tone * blink, on * ${(o.alpha ?? 0.85).toFixed(2)} * smoothstep(0.6, 2.5, -v.z) * smoothstep(30.0, 20.0, -v.z) * min(1.0, s / 1.5)); }`,
@@ -143,8 +143,10 @@ function holi(m: Memories, dot: Texture) {
   arc.renderOrder = 11;
   to.add(arc);
   let puff = 0;
+  const leaving = m.leaving;
   m.moving.push((_, dt, p) => {
     if (!to.visible) return;
+    (arc.material as ShaderMaterial).uniforms.k = leaving.value === 1 ? U.uPaintFrom : U.uPaint;
     arc.position.set(p.x + 300, -20, p.z - 290);
     arc.rotation.y = -Math.PI / 4;
     (arc.material as ShaderMaterial).uniforms.on!.value = inMemory(p.x + 90, p.z - 90) ? 1 : 0;
@@ -462,12 +464,12 @@ function cinema(m: Memories) {
   });
 }
 /** Turning beams of light in the sky. */
-export function searchlights(m: Pick<Memories, "moving">, at: readonly (readonly [number, number, number, number])[], power: number): Group {
+export function searchlights(m: { moving: { push(f: (t: number) => void): unknown } }, at: readonly (readonly [number, number, number, number])[], power: number): Group {
   const group = new Group();
   const mat = new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, uniforms: { k: { value: 0.3 * power } },
     vertexShader: "varying float d; varying vec3 n, e; void main(){ d = uv.y; vec4 v = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -v.xyz; gl_Position = projectionMatrix * v; }",
-    fragmentShader: "varying float d; varying vec3 n, e; uniform float k; void main(){ float soft = pow(abs(dot(normalize(n), normalize(e))), 1.5); gl_FragColor = vec4(vec3(1.0, 0.95, 0.82) * pow(1.0 - d, 1.7) * soft * k, 1.0); }",
+    fragmentShader: "varying float d; varying vec3 n, e; uniform float k; void main(){ float soft = pow(abs(dot(normalize(n), normalize(e))), 1.5); gl_FragColor = vec4(vec3(1.0, 0.95, 0.82) * pow(max(1.0 - d, 0.0), 1.7) * soft * k, 1.0); }",
   });
   const beams = at.map(([x, y, z]) => {
     const b = new Mesh(new CylinderGeometry(7, 0.7, 110, 24, 1, true).translate(0, 55, 0), mat);
@@ -563,6 +565,7 @@ function moon(m: Memories) {
   m.launch = () => {
     up = 0;
   };
+  const leaving = m.leaving;
   const dir = new Vector3(0.62, 0.42, -0.66).normalize();
   m.moving.push((t, dt, p) => {
     if (!to.visible) {
@@ -571,7 +574,8 @@ function moon(m: Memories) {
     }
     earth.position.set(p.x + dir.x * 760, dir.y * 760, p.z + dir.z * 760);
     earth.rotation.set(0.3, t * 0.02, 0.4);
-    earth.scale.setScalar(120 * Math.min(1, Math.max(0.0001, (U.uWipe.value.z - 30) / 160)));
+    const open = Math.min(1, Math.max(0, (U.uWipe.value.z - 30) / 160));
+    earth.scale.setScalar(120 * Math.max(0.0001, leaving.value === 1 ? 1 - open : open));
     at.forEach((a, i) => {
       OBJ.position.set(a.x, a.y + Math.sin(t * 0.3 + i) * 1.4, a.z);
       OBJ.rotation.set(t * a.v, i + t * a.v * 0.7, 0);

@@ -41,7 +41,15 @@ const HERD: Record<VehicleKind, number> = { car: 0.85, auto: 0.7, scooter: 1, bu
 /** Is this spot inside the memory right now? */
 export function inMemory(x: number, z: number): boolean {
   const w = U.uWipe.value;
-  return w.w > 0 && Math.hypot(x - w.x, z - w.y) < w.z - 1;
+  if (view.side === 2) return true;
+  const inside = w.w > 0 && Math.hypot(x - w.x, z - w.y) < w.z - 1;
+  return view.side === 1 ? !inside : inside;
+}
+/** For whom `inMemory` answers: 0 the world inside the wave, 1 the world outside that is being left, 2 something both have. */
+export const view = { side: 0 };
+/** Which world is this place in? */
+export function worldAt(x: number, z: number): number {
+  return inMemory(x, z) ? U.uWipe.value.w : U.uFrom.value;
 }
 
 /** Copies of one model. Only the ones you can see are sent to the graphics card. */
@@ -108,12 +116,12 @@ export class Movers {
   update(time: number, dt: number, eye: Eye) {
     const w = U.uWipe.value;
     const active = w.w > 0 && w.z > 0;
-    const inside: Set = SET[w.w] ?? "today";
+    const seaAt = (x: number, z: number) => active && worldAt(x, z) === WORLD.ocean;
     const water = U.uWater.value;
     for (const h of this.fleet.values()) h.begin();
     this.traffic.vehicles.forEach((v, n) => {
       const s = this.shown[n]!;
-      let want: Set = active && inMemory(v.x, v.z) ? inside : "today";
+      let want: Set = active ? (SET[worldAt(v.x, v.z)] ?? "today") : "today";
       if (!SHAPES[want][v.kind]) want = "today";
       if (want !== s.set) {
         s.set = want;
@@ -139,12 +147,12 @@ export class Movers {
     });
     for (const h of this.fleet.values()) h.end();
 
-    const sea = active && inside === "ocean";
+    const sea = active && (w.w === WORLD.ocean || U.uFrom.value === WORLD.ocean);
     this.cows.begin();
     this.traffic.cows.forEach((c, i) => {
       if (!sees(eye, c.x, c.z, eye.far)) return;
       const walk = c.state === "walk" ? Math.sin(c.walk) : 0;
-      const swim = sea && inMemory(c.x, c.z);
+      const swim = sea && seaAt(c.x, c.z);
       const y = swim ? water + seaWave(c.x, c.z, time) - 0.86 : Math.hypot(c.x - c.homeX, c.z - c.homeZ) > 5 ? 0.1 : 0;
       this.cows.add(c.x, y + Math.abs(walk) * 0.05, c.z, c.heading, 1, 0, walk * 0.045 + (swim ? Math.sin(time * 1.4 + i) * 0.06 : 0), ["#fbf4e4", "#c99a6b", "#d9d2c6"][c.tint]!);
     });
@@ -153,7 +161,7 @@ export class Movers {
     this.crowd.begin(sea);
     this.traffic.people.forEach((p, i) => {
       if (!sees(eye, p.x, p.z, eye.far * 0.72)) return;
-      const swim = sea && inMemory(p.x, p.z);
+      const swim = sea && seaAt(p.x, p.z);
       const pose = swim
         ? { phase: time * 3 + i, swing: 0.35, arms: 0.55 + Math.sin(time * 2 + i) * 0.2, lean: Math.sin(time * 1.2 + i) * 0.08 }
         : p.y > 0 ? { phase: time * 24, swing: 0.9, arms: 1, lean: Math.sin(time * 20) * 0.08 } : { phase: p.walk, swing: 0.55, arms: 0, lean: Math.sin(p.walk) * 0.025 };

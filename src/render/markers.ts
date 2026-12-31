@@ -243,7 +243,7 @@ export class Markers {
     }
   }
 
-  update(dt: number, rides: Rides, p: { x: number; y: number; z: number; heading: number; speed: number }, show: boolean, guide: boolean, eye: { x: number; z: number }) {
+  update(dt: number, rides: Rides, p: { x: number; y: number; z: number; heading: number; speed: number }, show: boolean, guide: boolean, eye: { x: number; z: number }, aim: { x: number; z: number } | null = null) {
     const t = U.uTime.value;
     const sea = U.uWipe.value.w === WORLD.ocean && U.uWipe.value.z > 0;
     const floor = (x: number, z: number) => (sea ? SEA_LEVEL + seaWave(x, z, t) : this.world.groundHeight(x, z, 0.5));
@@ -310,7 +310,7 @@ export class Markers {
     });
 
     // The arrow floats over the rickshaw and points to the next place.
-    const go = guide ? rides.target(p) : null;
+    const go = guide ? (aim ?? rides.target(p)) : null;
     this.arrow.visible = !!go && (rides.state === "free" || rides.state === "riding");
     if (go) {
       const d = Math.hypot(go.x - p.x, go.z - p.z);

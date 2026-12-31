@@ -7,7 +7,7 @@ import { PADS } from "../sim/rides";
 import { Rng } from "../sim/rng";
 import { SEA_LEVEL, seaWave } from "../sim/sea";
 import { Geo, glow, rgb, S, scaleTo, shade, type P3, type RGB } from "./geo";
-import { inMemory, type Smoke } from "./movers";
+import { inMemory, view, type Smoke } from "./movers";
 import { shadowOf, surface, U, WORLD, type SurfaceOptions, type WorldId } from "./surfaces";
 import { lampMap, type Lamp } from "./textures";
 import { toyTrain } from "./vehicles";
@@ -19,8 +19,10 @@ const RED = rgb("#e8323c"), CREAM = rgb("#fff6e2"), GOLD = rgb("#ffc93a"), BLACK
 
 export class Memories {
   readonly group = new Group();
-  private readonly parts: { worlds: WorldId[]; group: Group }[] = [];
-  readonly moving: ((t: number, dt: number, p: Look) => void)[] = [];
+  private readonly parts: Part[] = [];
+  private readonly movers: { part: Part; move: Move }[] = [];
+  /** Things that move belong to the part that was started last. */
+  readonly moving: { push(move: Move): void } = { push: (move) => void this.movers.push({ part: this.parts[this.parts.length - 1]!, move }) };
   private spark = 0;
   readonly rng = new Rng(99);
   /** Sends the rocket up (the moon only). */
@@ -36,10 +38,18 @@ export class Memories {
     addWorlds(this, dot);
   }
 
-  update(world: WorldId, depth: number, dt: number, p: Look) {
-    for (const g of this.parts) g.group.visible = world !== WORLD.today && g.worlds.includes(world);
+  update(world: WorldId, from: WorldId, depth: number, dt: number, p: Look) {
+    for (const g of this.parts) {
+      const now = world !== WORLD.today && g.worlds.includes(world), before = from !== WORLD.today && g.worlds.includes(from);
+      g.group.visible = now || before;
+      g.leaving.value = now ? (before ? 2 : 0) : 1;
+    }
     if (world === WORLD.today) return;
-    for (const f of this.moving) f(U.uTime.value, dt, p);
+    for (const { part, move } of this.movers) {
+      view.side = part.leaving.value;
+      move(U.uTime.value, dt, p);
+    }
+    view.side = 0;
     if ((world === WORLD.diwali || world === WORLD.home) && depth > 0.75) {
       this.spark -= dt;
       if (this.spark < 0) {
@@ -66,13 +76,17 @@ export class Memories {
   part(...worlds: WorldId[]): Group {
     const group = new Group();
     group.visible = false;
-    this.parts.push({ worlds, group });
+    this.parts.push({ worlds, group, leaving: { value: 0 } });
     this.group.add(group);
     return group;
   }
+  /** For shaders of the part that is being built: see `leaving` in surfaces.ts. */
+  get leaving() {
+    return this.parts[this.parts.length - 1]!.leaving;
+  }
   /** One mesh whose things grow out of the ground as the wave passes. */
   grown(g: Geo, to: Group, o: SurfaceOptions = {}, uv = false) {
-    const opt: SurfaceOptions = { role: "memory", pivot: true, low: this.low, ...o };
+    const opt: SurfaceOptions = { role: "memory", pivot: true, low: this.low, leaving: this.leaving, ...o };
     const m = new Mesh(g.build({ pivot: true, uv }), surface(opt));
     m.castShadow = m.receiveShadow = true;
     m.customDepthMaterial = shadowOf(opt);
@@ -81,7 +95,7 @@ export class Memories {
     return m;
   }
   copies(g: Geo, n: number, to: Group, o: SurfaceOptions = {}, cast = true) {
-    const opt: SurfaceOptions = { role: "memory", tint: true, low: this.low, ...o };
+    const opt: SurfaceOptions = { role: "memory", tint: true, low: this.low, leaving: this.leaving, ...o };
     const m = new InstancedMesh(g.build(), surface(opt), n);
     m.castShadow = cast && !this.low;
     m.receiveShadow = true;
@@ -171,9 +185,9 @@ export class Memories {
     g.setAttribute("look", new BufferAttribute(new Float32Array(look), 2));
     const m = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: AdditiveBlending,
-      uniforms: { dot: { value: dot }, scale: this.pointScale, uWipe: U.uWipe, uTime: U.uTime },
-      vertexShader: `attribute vec3 tone; attribute vec2 look; varying vec3 c; uniform float scale, uTime; uniform vec4 uWipe;
-        void main(){ vec3 p = position; float d = distance(p.xz, uWipe.xy) - uWipe.z; float on = smoothstep(0.0, -7.0, d);
+      uniforms: { dot: { value: dot }, scale: this.pointScale, uWipe: U.uWipe, uTime: U.uTime, uSide: this.leaving },
+      vertexShader: `attribute vec3 tone; attribute vec2 look; varying vec3 c; uniform float scale, uTime, uSide; uniform vec4 uWipe;
+        void main(){ vec3 p = position; float d = distance(p.xz, uWipe.xy) - uWipe.z; float on = uSide > 1.5 ? 1.0 : smoothstep(0.0, -7.0, uSide > 0.5 ? -d : d);
           float f = 1.0 - look.y * 0.32 * (0.5 + 0.5 * sin(uTime * 11.0 + p.x * 5.0 + sin(uTime * 7.0 + p.z * 4.0) * 2.0));
           vec4 v = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; float s = look.x * 1.5 * on * scale / max(0.1, -v.z);
           float dim = min(1.0, s / 3.0); gl_PointSize = on < 0.01 ? 0.0 : clamp(s, 3.0, 90.0); c = tone * f * dim * dim * exp(v.z * 0.0045) * (0.55 + 0.45 * smoothstep(4.0, 14.0, -v.z)); }`,
@@ -395,7 +409,7 @@ export class Memories {
     const beam = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, uniforms: { k: { value: 0 } },
       vertexShader: "varying float d; void main(){ d = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: "varying float d; uniform float k; void main(){ gl_FragColor = vec4(vec3(1.0, 0.94, 0.7) * pow(d, 2.2) * 0.34 * k, 1.0); }",
+      fragmentShader: "varying float d; uniform float k; void main(){ gl_FragColor = vec4(vec3(1.0, 0.94, 0.7) * pow(max(d, 0.0), 2.2) * 0.34 * k, 1.0); }",
     });
     const turn = new Group();
     turn.position.set(CHOWK.x, 19.1, CHOWK.z);
@@ -638,6 +652,8 @@ export class Memories {
   }
 }
 const bright2 = ["#ff7ac8", "#8f6bff", "#ffd21f", "#2bb3ff", "#ff8a2b", "#43d17a"];
+type Move = (t: number, dt: number, p: Look) => void;
+interface Part { worlds: WorldId[]; group: Group; leaving: { value: number } }
 export interface Look { x: number; z: number; heading: number; speed: number }
 
 /* ------------------------------------------------------------- toy shapes */

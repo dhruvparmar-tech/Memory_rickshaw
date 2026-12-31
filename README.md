@@ -21,6 +21,12 @@ Passengers come out in groups (`CHAPTERS` in `src/sim/rides.ts`): Dadi first, th
 
 Each one leaves something in your city for good. Between stories you can take quick fares, earn money, and buy paint and horns in the garage. Progress is saved in the browser.
 
+## Races
+
+Six rivals, three cups, and gates on the road: drive through one and the city becomes the next world without stopping. Rivals use the same physics as you, but they brake late, dream on straights and get in each other's way. The first three win money, and a medal opens the next cup. Racing parts (engine, gearbox, tyres) are expensive on purpose and work only in races.
+
+Everything to balance is in `src/sim/race.ts`: `CUPS` (streets, worlds, prizes, `pace` and `slips` of the rivals) and `PARTS` (prices).
+
 ## Run it
 
 ```bash
@@ -49,7 +55,7 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 
 ## Where things are
 
-- `src/sim/`: the rules, with no graphics. `plan.ts` is the city map, `rickshaw.ts` the driving (feel numbers are in `TUNE`), `rides.ts` the passengers, their words and their goals, `traffic.ts` the cars, cows and people.
+- `src/sim/`: the rules, with no graphics. `plan.ts` is the city map, `rickshaw.ts` the driving (feel numbers are in `TUNE`), `rides.ts` the passengers, their words and their goals, `race.ts` the races, rivals and tuning, `traffic.ts` the cars, cows and people.
 - `src/render/`: the 3D look. `surfaces.ts` is the material that paints everything and carries the memory wave, `mood.ts` the light of each world, `memories.ts` and `worlds.ts` what exists only inside a memory, `post.ts` the glow and colour.
 - `src/portal.ts` talks to CrazyGames (account saves, mute, ads). Other builds do not load their script.
 - `src/game.ts` joins everything. `src/music.ts` and `src/audio.ts` make all sound in code. `src/save.ts` has the garage prices.

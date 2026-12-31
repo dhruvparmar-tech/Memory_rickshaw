@@ -31,7 +31,7 @@ export class RickshawModel {
   private swing = 0;
   private swingV = 0;
 
-  constructor(private readonly art: { back: Texture; side: Texture; flap: Texture }, private readonly low: boolean, paint: Paint) {
+  constructor(private readonly art: { back: Texture; side: Texture; flap: Texture }, private readonly low: boolean, paint: Paint, rival = false) {
     this.glossy = surface({ clearcoat: 1, low, keep: true });
     this.soft = surface({ low, keep: true });
     this.body.add(this.shellSpot);
@@ -54,7 +54,8 @@ export class RickshawModel {
     this.beam = new SpotLight("#ffdfa8", 0, 34, 0.5, 0.75, 1.3);
     this.beam.position.set(0, 1.0, 1.5);
     this.beam.target.position.set(0, -0.4, 11);
-    this.body.add(this.beam, this.beam.target);
+    // Rivals have no real lights: every light would slow down the whole city.
+    if (!rival) this.body.add(this.beam, this.beam.target);
 
     // Tassels hanging at the back corners swing as you turn.
     for (const x of [-0.7, 0.7]) {
@@ -70,7 +71,7 @@ export class RickshawModel {
       this.body.add(t);
     }
 
-    this.driver = new Actor({ style: "kurta", skin: "#9a6240", hair: "cap", hairColor: "#1d1618", main: "#c98f4a", second: "#6b5a45", trim: "#8c1c2c", moustache: "#1d1618" }, low, (g) => {
+    this.driver = new Actor(rival ? { style: "shirt", skin: "#a86f48", hair: "turban", hairColor: "#1d1618", main: paint.trim, second: "#3a3440", trim: paint.body } : { style: "kurta", skin: "#9a6240", hair: "cap", hairColor: "#1d1618", main: "#c98f4a", second: "#6b5a45", trim: "#8c1c2c", moustache: "#1d1618" }, low, (g) => {
       // Checked scarf.
       g.s = S.cloth;
       g.lathe(0, 1.32, 0, [[0.13, 0], [0.125, 0.045], [0.075, 0.085]], 12, (_, i) => (i % 2 ? RED : CREAM));
@@ -93,7 +94,8 @@ export class RickshawModel {
     this.seat.position.set(0, 0.0, -0.66);
     this.body.add(this.seat);
     this.lift.position.set(0, 2.6, -3.4);
-    this.root.add(this.body, this.front, this.lift);
+    this.root.add(this.body, this.front);
+    if (!rival) this.root.add(this.lift);
   }
 
   setPaint(p: Paint) {

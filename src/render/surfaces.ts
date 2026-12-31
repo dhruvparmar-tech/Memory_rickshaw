@@ -15,8 +15,11 @@ export const U = {
   uTime: { value: 0 },
   /** x, z and radius of the memory wave, and which world is inside it. */
   uWipe: { value: new Vector4(0, 0, -100, 0) },
-  /** How much colour has come back into the city (Holi and the film), 0 to 1. */
+  /** The world outside the wave: 0 is today. In a race one memory runs over another. */
+  uFrom: { value: 0 },
+  /** How much colour has come back into the city (Holi and the film), 0 to 1: inside the wave, and outside it. */
   uPaint: { value: 0 },
+  uPaintFrom: { value: 0 },
   uDetail: { value: null as Texture | null },
   uWall: { value: null as Texture | null },
   uLamps: { value: null as Texture | null },
@@ -37,16 +40,23 @@ export type Role = "both" | "memory" | "today" | "notToys";
 const ROLE: Record<Role, number> = { both: 0, memory: 1, today: 2, notToys: 3 };
 
 const WAVE = /* glsl */ `
-uniform vec4 uWipe; uniform float uTime;
+uniform vec4 uWipe; uniform float uTime, uFrom;
+#if ROLE == 1
+  uniform float uSide;
+#endif
 float memD(vec2 p){ return distance(p, uWipe.xy) - uWipe.z; }
 float memGrow(float d){
   #if ROLE == 1
+    // Things of the world that is being left shrink as the wave passes; what both worlds have stays.
+    if (uSide > 1.5) return 1.0;
+    if (uSide > 0.5) return 1.0 - smoothstep(-3.0, 7.0, -d);
     float t = clamp(-d / 13.0, 0.0, 1.0); float u = t - 1.0;
     return 1.0 + 2.7 * u*u*u + 1.7 * u*u;
   #elif ROLE == 2
     return 1.0 - smoothstep(-3.0, 7.0, -d);
   #elif ROLE == 3
-    return uWipe.w > 2.5 && uWipe.w < 3.5 ? 1.0 - smoothstep(-3.0, 7.0, -d) : 1.0;
+    float a = abs(uWipe.w - 3.0) < 0.5 ? 0.0 : 1.0, b = abs(uFrom - 3.0) < 0.5 ? 0.0 : 1.0;
+    return mix(b, a, smoothstep(-3.0, 7.0, -d));
   #else
     return 1.0;
   #endif
@@ -106,9 +116,9 @@ const MOVE = /* glsl */ `
 const PARS = /* glsl */ `
 uniform sampler2D uDetail, uWall, uLamps;
 uniform vec2 uLampPower, uLit, uFog; uniform float uWater;
-uniform vec3 uSunDir, uFogColor, uFogSun; uniform float uPaint;
+uniform vec3 uSunDir, uFogColor, uFogSun; uniform float uPaint, uPaintFrom;
 varying vec4 vSurf; varying vec3 vW; varying vec3 vWN;
-float gRough, gMetal, gBump; vec3 gGlow; float gIn;
+float gRough, gMetal, gBump; vec3 gGlow; float gIn, gPaint;
 vec2 mapUv(vec2 p){ return p / ${(MAP_HALF * 2).toFixed(1)} + 0.5; }
 float hash1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -125,7 +135,7 @@ void splashes(inout vec3 c, vec2 p, float n) {
     vec2 id = b + vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0);
     float h = hash1(id) * 0.94;
     vec2 o = id + 0.5 + (vec2(hash1(id + 7.0), hash1(id + 13.0)) - 0.5) * 0.4;
-    float r = (0.36 + 0.2 * hash1(id + 3.0)) * smoothstep(h, h + 0.06, uPaint);
+    float r = (0.36 + 0.2 * hash1(id + 3.0)) * smoothstep(h, h + 0.06, gPaint);
     float d = length(p - o) / max(r, 0.001) + (n - 0.5) * 1.1;
     c = mix(c, gulal(fract(h * 57.0)) * (0.75 + 0.4 * n), smoothstep(1.0, 0.8, d) * step(0.01, r) * 0.93);
   }
@@ -145,9 +155,12 @@ void paintSurface(inout vec3 col) {
   gRough = vSurf.y; gMetal = vSurf.z; gGlow = vec3(0.0); gBump = 0.0;
   float d = memD(vW.xz);
   gIn = smoothstep(0.6, -0.6, d);
+  // Which world is this place in? Between two memories the change hides under the bright edge of the wave.
+  float inside = gIn, world = uWipe.w; gPaint = uPaint;
+  if (uFrom > 0.5) { if (d > 0.0) { world = uFrom; gPaint = uPaintFrom; } gIn = 1.0; }
   float w1 = 0.0, w2 = 0.0, w3 = 0.0;
-  if (uWipe.w > 0.5 && uWipe.w < 1.5) w1 = gIn; else if (uWipe.w > 1.5 && uWipe.w < 2.5) w2 = gIn; else if (uWipe.w > 2.5 && uWipe.w < 3.5) w3 = gIn;
-  float wid = floor(uWipe.w + 0.5);
+  float wid = floor(world + 0.5);
+  if (wid == 1.0) w1 = gIn; else if (wid == 2.0) w2 = gIn; else if (wid == 3.0) w3 = gIn;
   float far = length(vW - cameraPosition);
   vec3 an = abs(vWN);
   bool up = an.y > 0.6;
@@ -181,7 +194,7 @@ void paintSurface(inout vec3 col) {
     gRough = mix(gRough, 0.22, w3 * 0.85);
   } else if (kind == 2.0) {
     // Windows reflect the sky. In the evening their lamps go on, one by one.
-    float lit = step(1.0 - mix(uLit.x, uLit.y, gIn), vSurf.w * 0.98 + 0.01);
+    float lit = step(1.0 - mix(uLit.x, uLit.y, inside), vSurf.w * 0.98 + 0.01);
     float curtain = 0.6 + 0.4 * sin(uv.x * 21.0 + vSurf.w * 40.0);
     vec3 lamp = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.72, 0.36), fract(vSurf.w * 17.0));
     gGlow = lamp * lit * (0.55 + 0.5 * curtain) * mix(0.85, 1.5, w1);
@@ -326,8 +339,8 @@ void paintSurface(inout vec3 col) {
       }
     } else if (wid == 9.0) {
       // The first film has no colours, until the last reel.
-      c = mix(vec3(pow(l, 0.92)) * vec3(1.04, 1.0, 0.94), col, uPaint);
-      shine = mix(vec3(luma(gGlow)), gGlow, uPaint);
+      c = mix(vec3(pow(l, 0.92)) * vec3(1.04, 1.0, 0.94), col, gPaint);
+      shine = mix(vec3(luma(gGlow)), gGlow, gPaint);
     } else {
       // The moon: grey dust, craters, and white houses made of panels.
       if (kind >= 10.0) {
@@ -350,7 +363,7 @@ void paintSurface(inout vec3 col) {
   #endif
 
   // Light from lamps, baked into a picture of the city.
-  float power = mix(uLampPower.x, uLampPower.y, gIn);
+  float power = mix(uLampPower.x, uLampPower.y, inside);
   if (power > 0.0) {
     vec2 at = vW.xz + vWN.xz * 0.9;
     vec3 lamp = texture2D(uLamps, mapUv(at)).rgb;
@@ -400,8 +413,11 @@ export interface SurfaceOptions {
   transparent?: boolean;
   /** Keeps its own colours in every world (the rickshaw and the people in it). */
   keep?: boolean;
+  /** For things in a memory: 0 grows inside the wave, 1 shrinks inside it, 2 stays. */
+  leaving?: { value: number };
 }
 
+const ARRIVE = { value: 0 };
 function defines(o: SurfaceOptions): Record<string, string | number> {
   const d: Record<string, string | number> = { ROLE: ROLE[o.role ?? "both"] };
   if (o.city) d.CITY = 1;
@@ -433,7 +449,7 @@ export function surface(o: SurfaceOptions = {}): MeshStandardMaterial {
   if (o.cutout) m.alphaToCoverage = !o.low;
   m.defines = { ...m.defines, ...defines(o) };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U);
+    Object.assign(s.uniforms, U, { uSide: o.leaving ?? ARRIVE });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>\n${HEAD}\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vW; varying vec3 vWN;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>\n${MOVE}`)
@@ -476,7 +492,7 @@ export function shadowOf(o: SurfaceOptions): MeshDepthMaterial {
   const m = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: o.cutout ? (o.map ?? null) : null, alphaTest: o.cutout ? 0.42 : 0, side: DoubleSide });
   m.defines = { ...m.defines, ...defines(o) };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: U.uTime, uWipe: U.uWipe });
+    Object.assign(s.uniforms, { uTime: U.uTime, uWipe: U.uWipe, uFrom: U.uFrom, uSide: o.leaving ?? ARRIVE });
     s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\n${HEAD}`).replace("#include <begin_vertex>", `#include <begin_vertex>\n${MOVE}`);
   };
   const key = "depth" + JSON.stringify([o.role, o.city, o.pivot, o.limbs, o.sway, o.cutout]);
