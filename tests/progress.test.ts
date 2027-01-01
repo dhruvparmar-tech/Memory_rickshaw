@@ -5,7 +5,7 @@ import { LEVELS as PART_LEVELS, PARTS, Race, CUPS, raceRules } from "../src/sim/
 import { createPlan } from "../src/sim/plan";
 import { Rickshaw, STEP, STREET } from "../src/sim/rickshaw";
 import { cityCoins } from "../src/sim/coins";
-import { LEVELS } from "../src/sim/sky/levels";
+import { ALL_LEVELS } from "../src/sim/sky/levels";
 import { World } from "../src/sim/world";
 import { raceTune, SHELVES, skyTune, VEHICLES } from "../src/vehicles";
 
@@ -81,7 +81,7 @@ describe("progress", () => {
   it("achievements can be won and are paid once", () => {
     const s = load();
     expect(settle(s)).toEqual([]);
-    for (const l of LEVELS) s.sky.best[l.id] = { time: 1, score: 1, medal: 3 };
+    for (const l of ALL_LEVELS) s.sky.best[l.id] = { time: 1, score: 1, medal: 3 };
     Object.assign(s.records, { speed: 70, jump: 250, combo: 20000 });
     for (const k of Object.keys(s.total) as (keyof typeof s.total)[]) s.total[k] = 99999;
     s.sky.squares = ["a", "b", "c", "d"];

@@ -6,7 +6,7 @@ import type { Layout, Node, Paint } from "../../sim/sky/track";
 import { add, cross, mul, unit, type V3 } from "../../sim/sky/vec";
 import { Geo, glow, mix, rgb, S, shade, type RGB, type Surf } from "../geo";
 
-const WHAT: Record<Paint, number> = { road: 0, arrows: 1, land: 2, plaza: 3, wood: 4 };
+const WHAT: Record<Paint, number> = { road: 0, arrows: 1, land: 2, plaza: 3, wood: 4, roof: 5, mat: 7 };
 /** The deck, painted in surfaces.ts. */
 const DECK: Surf = [9, 210, 0, 0];
 
@@ -70,7 +70,7 @@ class Strip {
 
 function ribbon(g: Strip, nodes: readonly Node[], look: RoadLook, o: { solid: boolean; night: boolean }) {
   const kerb = rgb(look.kerb), A = rgb(look.board), B = rgb(look.board2), steel = rgb(look.girder), gold = rgb("#f2b632");
-  const plaza = nodes[0]!.paint === "plaza", middle = plaza ? nodes[nodes.length - 1]!.s / 2 : 0;
+  const plaza = nodes[0]!.paint === "plaza" || nodes[0]!.paint === "mat", middle = plaza ? nodes[nodes.length - 1]!.s / 2 : 0;
   const thick = plaza ? 2.2 : nodes[0]!.paint === "wood" ? 0.5 : 1.15;
   // Top.
   const across = [1, 0.5, 0, -0.5, -1];
@@ -160,16 +160,49 @@ function ribbon(g: Strip, nodes: readonly Node[], look: RoadLook, o: { solid: bo
 const M = new Matrix4(), Q = new Quaternion(), P3 = new Vector3(), K = new Vector3(), tone = new Color();
 export const basis = (out: Matrix4, f: { t: V3; n: V3; r: V3 }, p: V3) => out.set(-f.r[0], f.n[0], f.t[0], p[0], -f.r[1], f.n[1], f.t[1], p[1], -f.r[2], f.n[2], f.t[2], p[2], 0, 0, 0, 1);
 
+/** A house under every roof, down to the ground. */
+function houses(g: Strip, nodes: readonly Node[], seed: number) {
+  const walls = ["#c98f5a", "#b9705a", "#7f9aa8", "#d3b88a", "#8fa08a", "#a8808f", "#c2a070"], top = (q: Node) => q.paint === "roof" || q.paint === "arrows" || q.paint === "land";
+  for (let i = 0, run = seed; i < nodes.length; i++) {
+    if (!top(nodes[i]!)) continue;
+    let j = i;
+    while (j + 1 < nodes.length && top(nodes[j + 1]!)) j++;
+    const part = nodes.slice(i, j + 1), c = rgb(walls[run++ % walls.length]!), down = Math.min(...part.map((q) => hillHeight(q.p[0], q.p[2]))) - 6;
+    i = j;
+    if (part.length < 2) continue;
+    const wall = (a: V3, b: V3, n: V3, s0: number, s1: number) => {
+      // Seen from outside: a is on the left, b on the right.
+      const k = g.vert([a[0], down, a[2]], n, shade(c, 0.6), DECK, [s0, down, 1, 6]);
+      g.vert([b[0], down, b[2]], n, shade(c, 0.6), DECK, [s1, down, 1, 6]);
+      g.vert(b, n, c, DECK, [s1, b[1], 1, 6]);
+      g.vert(a, n, c, DECK, [s0, a[1], 1, 6]);
+      g.idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    };
+    const edge = (q: Node, side: number) => add(add(q.p, q.r, side * (q.w - 0.1)), q.n, -0.2);
+    for (let k = 0; k < part.length - 1; k++) {
+      const a = part[k]!, b = part[k + 1]!;
+      wall(edge(a, 1), edge(b, 1), a.r, a.s, b.s);
+      wall(edge(b, -1), edge(a, -1), mul(a.r, -1), b.s, a.s);
+    }
+    const a = part[0]!, b = part[part.length - 1]!;
+    wall(edge(a, -1), edge(a, 1), mul(a.t, -1), 0, a.w * 2);
+    wall(edge(b, 1), edge(b, -1), b.t, 0, b.w * 2);
+  }
+}
+
 /** Everything that never moves: roads, towers, balloons. */
 export function buildRoads(layout: Layout, mats: { track: MeshStandardMaterial; plain: MeshStandardMaterial; tint: MeshStandardMaterial }, light: keyof typeof LOOKS, low: boolean): Group {
   const look = LOOKS[light], group = new Group();
-  for (const r of layout.ribbons) {
+  layout.ribbons.forEach((r, k) => {
     const g = new Strip();
     ribbon(g, r.nodes, look, { solid: r.solid, night: light === "night" });
+    if (!r.move && r.nodes.some((q) => q.paint === "roof")) houses(g, r.nodes, k * 2);
     const m = new Mesh(g.build(), mats.track);
+    // The view moves sliding platforms.
+    m.userData.ribbon = k;
     m.castShadow = m.receiveShadow = true;
     group.add(m);
-  }
+  });
 
   // What holds it up: steel towers outside the city, balloons above it.
   const all = layout.ribbons.flatMap((r) => (r.solid ? [] : r.nodes.filter((_, i) => i % 3 === 0)));
@@ -177,7 +210,7 @@ export function buildRoads(layout: Layout, mats: { track: MeshStandardMaterial; 
   const rng = new Rng(7);
   let n = 0;
   for (const r of layout.ribbons) {
-    if (r.solid) continue;
+    if (r.solid || r.move || r.nodes.some((q) => q.paint === "roof" || q.paint === "mat")) continue;
     let since = 60;
     r.nodes.forEach((q, i) => {
       since += i ? q.s - r.nodes[i - 1]!.s : 0;

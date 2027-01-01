@@ -50,7 +50,7 @@
         <p id="tip" role="status"></p>
       </div>
       <div id="racebar" hidden><p><b id="rb-place">7</b><span>/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
-      <div id="skybar" hidden><p id="sb-name"></p><p id="sb-time"></p><p id="sb-gates"></p><p id="sb-score"></p></div>
+      <div id="skybar" hidden><p id="sb-name"></p><p id="sb-time"></p><p id="sb-place"></p><p id="sb-gates"></p><p id="sb-ghost"></p><p id="sb-score"></p></div>
       <div id="split" aria-hidden="true"><b></b><small></small></div>
       <div id="count" aria-live="assertive"></div>
       <div id="chapter" aria-live="polite"><small id="chapter-who"></small><b id="chapter-name"></b></div>
@@ -174,7 +174,7 @@
 
     <section id="sky" class="screen" aria-label="Sky Stunt" inert>
       <div class="plate">
-        <header><h2 class="paint">Sky Stunt</h2><p class="purse">₹<b data-money>0</b></p></header>
+        <header><h2 id="sky-title" class="paint">Sky Stunt</h2><p class="purse">₹<b data-money>0</b></p></header>
         <button id="sky-park"><b>Sky Park</b><span>Drive freely between floating squares, loops and a spiral tower. Seven challenges and hidden marigolds.</span><small id="sky-park-info"></small></button>
         <div id="sky-levels"></div>
         <button id="sky-ok" class="plain solid">Back</button>

@@ -1,11 +1,14 @@
 /** Everything on the glass: map, money, goals, speech, results, garage, title and pause screens. */
 import type { Sound } from "../audio";
+import { ghosts } from "../ghosts";
 import { BADGES, dailyTasks, dayOf, levelFrom, LIST, localBoard, totalScore, type Prize } from "../progress";
 import { HORNS, PAINTS, type Save, type Settings } from "../save";
 import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "../sim/plan";
 import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
 import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
-import { levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
+import { GIANTS } from "../sim/sky/giant";
+import { ALL_LEVELS, levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
+import { ROOFS } from "../sim/sky/roofs";
 import { PARK_TASKS } from "../sim/sky/park";
 import type { StuntBook, StuntEvent } from "../sim/stunts";
 import { ownKey, SHELVES, VEHICLES, type Look } from "../vehicles";
@@ -19,7 +22,7 @@ const TABS: readonly [Shelf, string, string][] = [
   ["parts", "Upgrades", "For races and the sky. Rides always use the ordinary engine; only the nitro tank helps everywhere."], ["horn", "Horn", ""],
 ];
 /** One finished run, for the results screen. */
-export interface SkyEnd { level: SkyLevel; time: number; best: number | null; record: boolean; medal: number; score: number; bestScore: number; combo: number; falls: number; coins: number; money: number; xp: number; news: string[]; next: SkyLevel | null }
+export interface SkyEnd { level: SkyLevel; time: number; best: number | null; record: boolean; medal: number; /** Place among the rivals, if there were any. */ place: number; rivals: number; /** The time ran out. */ lost?: boolean; score: number; bestScore: number; combo: number; falls: number; coins: number; money: number; xp: number; news: string[]; next: SkyLevel | null }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", name = "") => {
   const e = document.createElement(tag);
@@ -278,14 +281,14 @@ export class Hud {
     $("parts").replaceChildren(...this.parts(save, buy));
     this.purse(save.money);
   }
-  raceBar(r: Race | null) {
+  raceBar(r: Race | null, gap: number | null = null) {
     $("racebar").hidden = !r;
     document.body.classList.toggle("racing", !!r);
     if (!r) return;
     const t = Math.max(0, r.me.time ?? r.clock);
     set("rb-place", String(r.place));
     set("rb-lap", r.cup.laps > 1 ? `Lap ${r.lapNow}/${r.cup.laps}` : `${Math.max(0, Math.min(99, Math.floor((r.me.total / r.distance) * 100)))}%`);
-    set("rb-time", clock(t));
+    set("rb-time", clock(t) + (gap === null ? "" : `  ${gap > 0 ? "+" : "−"}${Math.abs(gap).toFixed(1)}`));
   }
   count(text: string) {
     $("count").textContent = text;
@@ -348,13 +351,16 @@ export class Hud {
   /** Roads for the round map while you are in the sky. */
   sky: { lines: readonly { w: number; flat: boolean; p: readonly { x: number; z: number }[] }[] } | null = null;
 
-  skyBar(d: { name: string; time: string; gates: string; score: number } | null) {
+  skyBar(d: { name: string; time: string; gates: string; score: number; place: string; ghost: number | null } | null) {
     $("skybar").hidden = !d;
     document.body.classList.toggle("skying", !!d);
     if (!d) return;
     set("sb-name", d.name);
     set("sb-time", d.time);
     set("sb-gates", d.gates);
+    set("sb-place", d.place);
+    set("sb-ghost", d.ghost === null ? "" : `${d.ghost > 0 ? "+" : "−"}${Math.abs(d.ghost).toFixed(1)} s ghost`);
+    $("sb-ghost").classList.toggle("ahead", (d.ghost ?? 1) <= 0);
     set("sb-score", `${d.score.toLocaleString("en-IN")} pts`);
   }
   split(n: number, all: number, time: number) {
@@ -407,11 +413,14 @@ export class Hud {
     setTimeout(() => box.remove(), 4700);
   }
 
-  levels(save: Save, go: (id: SkyLevelId | "park") => void) {
+  levels(save: Save, set1: "sky" | "roof" | "giant", go: (id: SkyLevelId | "park") => void) {
+    const list = { sky: SKY_LEVELS, roof: ROOFS, giant: GIANTS }[set1];
+    $("sky-title").textContent = { sky: "Sky Stunt", roof: "Rooftop Racing", giant: "Giant Rickshaw" }[set1];
+    $("sky-park").hidden = set1 !== "sky";
     const done = Object.keys(save.sky.best);
     $("sky-park-info").textContent = `${save.sky.tasks.length} of ${PARK_TASKS.length} challenges · ${save.sky.flowers.filter((f) => f.startsWith("park:")).length} marigolds`;
     $("sky-park").onclick = () => go("park");
-    $("sky-levels").replaceChildren(...SKY_LEVELS.map((l, i) => {
+    $("sky-levels").replaceChildren(...list.map((l, i) => {
       const open = levelOpen(l.id, done), best = save.sky.best[l.id], b = el("button", "", `lv ${l.light}`);
       b.disabled = !open;
       const head = el("span", "", "head"), hard = el("span", "", "hard");
@@ -420,7 +429,7 @@ export class Hud {
       hard.setAttribute("role", "img");
       hard.setAttribute("aria-label", `Difficulty ${l.hard} of 5`);
       const flowers = save.sky.flowers.filter((f) => f.startsWith(`${l.id}:`)).length;
-      b.append(head, el("span", open ? l.about : `Finish ${SKY_LEVELS[i - 1]!.name} to open it.`, "about"), hard);
+      b.append(head, el("span", open ? l.about : `Finish ${list[i - 1]!.name} to open it.`, "about"), hard);
       const foot = el("small", best ? `${clock2(best.time)} · ${best.score.toLocaleString("en-IN")} pts${flowers ? ` · ${flowers} ✿` : ""}` : open ? `Gold under ${clock2(l.times[0])}` : "Locked");
       if (best) foot.prepend(el("em", MEDAL[best.medal], `medal m${best.medal}`));
       b.append(foot);
@@ -430,9 +439,9 @@ export class Hud {
     this.purse(save.money);
   }
   skyEnd(r: SkyEnd) {
-    $("se-title").textContent = `${r.level.name} done!`;
+    $("se-title").textContent = r.lost ? "Time is up!" : r.rivals && r.place === 1 ? "You won!" : `${r.level.name} done!`;
     $("se-medal").className = `medal m${r.medal}`;
-    $("se-medal").textContent = r.medal ? `${MEDAL[r.medal]} medal` : `Bronze needs ${clock2(r.level.times[2])}`;
+    $("se-medal").textContent = r.lost ? "So close. Once more?" : r.medal ? `${MEDAL[r.medal]} medal` : `Bronze needs ${clock2(r.level.times[2])}`;
     const row = (name: string, value: string, good = false) => {
       const d = el("div");
       d.append(el("dt", name), el("dd", value, good ? "new" : ""));
@@ -440,7 +449,7 @@ export class Hud {
     };
     $("se-list").replaceChildren(
       row("Time", clock2(r.time), r.record), row("Best time", r.best ? clock2(r.best) : "–"), row("Stunt score", r.score.toLocaleString("en-IN"), r.score > 0 && r.score >= r.bestScore), row("Best score", r.bestScore.toLocaleString("en-IN")),
-      row("Best combo", r.combo.toLocaleString("en-IN")), row("Coins", String(r.coins)), row("Falls", String(r.falls)),
+      row("Best combo", r.combo.toLocaleString("en-IN")), row("Coins", String(r.coins)), row("Falls", String(r.falls)), ...(r.rivals ? [row("Place", `${nth(r.place)} of ${r.rivals + 1}`, r.place === 1)] : []),
     );
     $("se-pay").textContent = `+ ${rupees(r.money)}  ·  + ${r.xp} XP`;
     $("se-new").replaceChildren(...r.news.map((n) => el("li", n)));
@@ -486,7 +495,7 @@ export class Hud {
     const points = (v: number) => `${v.toLocaleString("en-IN")} pts`;
     for (const c of CUPS) list(c.name, LIST.race(c.id), clock2);
     list("Best combos", LIST.combo, points);
-    for (const l of SKY_LEVELS) {
+    for (const l of ALL_LEVELS) {
       list(`${l.name}: time`, LIST.time(l.id), clock2);
       list(`${l.name}: score`, LIST.score(l.id), points);
     }
@@ -524,9 +533,19 @@ export class Hud {
     pick("Camera", q.camera, [["third", "Behind"], ["first", "Driver's seat"]], (v) => change((s) => (s.camera = v)));
     pick("Distance", q.distance, [[0, "Near"], [1, "Normal"], [2, "Far"]], (v) => change((s) => (s.distance = v)));
     pick("Camera shake", q.shake, [[true, "On"], [false, "Off"]], (v) => change((s) => (s.shake = v)));
+    pick("Ghost", q.ghost, [["best", "Best run"], ["last", "Last run"], ["off", "Off"]], (v) => change((s) => (s.ghost = v)));
     pick("Sound", !muted, [[true, "On"], [false, "Off"]], (v) => v === muted && mute());
     slide("Sounds", q.sound, (v) => change((s) => (s.sound = v)));
     slide("Music", q.music, (v) => change((s) => (s.music = v)));
+    if (ghosts.count()) {
+      const b = el("button", `Forget ${ghosts.count()} ghost${ghosts.count() > 1 ? "s" : ""}`);
+      b.addEventListener("click", () => {
+        ghosts.clear();
+        b.textContent = "Forgotten";
+        b.disabled = true;
+      });
+      row("Saved ghosts", b);
+    }
     $("s-rows").replaceChildren(...rows);
   }
 

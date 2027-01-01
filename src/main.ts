@@ -14,7 +14,7 @@ async function boot() {
   const game = new Game(document.getElementById("view") as HTMLCanvasElement);
   await game.prepare();
   game.start();
-  if (import.meta.env.DEV) (window as unknown as { game: unknown }).game = game;
+  if (import.meta.env.DEV) Object.assign(window, { game, dev: (await import("./dev")).helpers(game) });
 }
 
 boot().catch((e: unknown) => {

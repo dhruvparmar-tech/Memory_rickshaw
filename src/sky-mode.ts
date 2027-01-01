@@ -4,7 +4,12 @@ import type { Sound } from "./audio";
 import type { Chase } from "./render/chase";
 import type { Movers } from "./render/movers";
 import type { RickshawModel } from "./render/rickshaw-model";
+import { ghosts } from "./ghosts";
+import { GhostView } from "./render/ghost";
+import { RickshawModel as Model } from "./render/rickshaw-model";
 import { basis } from "./render/sky/road";
+import { RIVALS } from "./sim/race";
+import type { Ghost } from "./sim/ghost";
 import { SkyView, type SkyLook } from "./render/sky/view";
 import type { Stage } from "./render/stage";
 import type { Settings } from "./save";
@@ -22,6 +27,7 @@ export type Place = SkyLevelId | "park";
 export interface SkyHost {
   coin(kind: "coin" | "marigold", id: string): void;
   finished(level: SkyLevel, run: SkyRun): void;
+  lost(level: SkyLevel, run: SkyRun): void;
   task(t: ParkTask): void;
   square(name: string): void;
   tally(run: SkyRun): void;
@@ -49,14 +55,21 @@ export class SkyMode {
   private readonly seat = new Object3D();
   private tune: SkyTune | null = null;
   done: string[] = [];
+  /** Your own earlier run, and how far behind it you are. */
+  ghost: Ghost | null = null;
+  gap: number | null = null;
+  private readonly ghostView: GhostView;
+  private cast: Model[] = [];
 
   constructor(
     private readonly stage: Stage, private readonly chase: Chase, private readonly model: RickshawModel, private readonly movers: Movers,
     private readonly hud: Hud, private readonly sound: Sound, private readonly settings: () => Settings, private readonly host: SkyHost,
-    dot: ConstructorParameters<typeof SkyView>[1], private readonly low: boolean,
+    dot: ConstructorParameters<typeof SkyView>[1], private readonly low: boolean, private readonly art: ConstructorParameters<typeof Model>[0],
   ) {
+    this.ghostView = new GhostView(art, low, { id: "", ...RIVALS[0]! });
     this.view = new SkyView(movers.smoke, dot, low);
     stage.add(this.view.group as Group);
+    this.view.group.add(this.ghostView.root);
     this.seat.position.set(0, 1.45, 0.13);
     model.body.add(this.seat);
   }
@@ -68,7 +81,12 @@ export class SkyMode {
     this.tune = tune;
     this.done = [...done];
     const look: SkyLook = this.level?.light ?? "day";
-    this.run = new SkyRun(this.level ? this.level.draw() : drawPark(), tune, !this.level);
+    this.run = this.fresh(this.level ? this.level.draw() : drawPark(), tune);
+    while (this.cast.length < this.run.rivals.length) {
+      const m = new Model(this.art, this.low, { id: "", ...RIVALS[this.cast.length + 1]! }, true);
+      this.cast.push(m);
+      this.view.group.add(m.root);
+    }
     this.stage.reset();
     this.stage.high = true;
     this.stage.light(LIGHT[look], true);
@@ -79,8 +97,16 @@ export class SkyMode {
     await this.stage.renderer.compileAsync(this.stage.scene, this.chase.camera);
     await soft();
   }
+  private fresh(layout: ConstructorParameters<typeof SkyRun>[0], tune: SkyTune) {
+    const l = this.level;
+    return new SkyRun(layout, tune, !l, { rivals: l?.rivals, size: l?.size, smash: l?.smash, limit: l?.limit });
+  }
   private start() {
     const run = this.run!;
+    this.ghost = this.level ? ghosts.get(this.place, this.settings().ghost) : null;
+    this.gap = null;
+    this.model.root.scale.setScalar(run.rig.size);
+    this.cast.forEach((m, i) => (m.root.visible = i < run.rivals.length));
     this.task = null;
     this.near = "";
     this.lean = this.leanV = this.dip = this.dipV = 0;
@@ -95,7 +121,7 @@ export class SkyMode {
   /** The same place again, without building it again. */
   restart(kept: readonly string[]) {
     if (!this.run || !this.tune) return;
-    this.run = new SkyRun(this.run.layout, this.tune, !this.level);
+    this.run = this.fresh(this.run.layout, this.tune);
     this.run.layout.coins.forEach((c, i) => {
       if (c.kind === "marigold" && kept.includes(`${this.place}:${i}`)) this.run!.got[i] = true;
     });
@@ -105,6 +131,8 @@ export class SkyMode {
   close() {
     this.run = null;
     this.task = null;
+    this.ghost = null;
+    this.model.root.scale.setScalar(1);
     this.view.close();
     this.hud.sky = null;
     this.stage.high = false;
@@ -144,6 +172,7 @@ export class SkyMode {
     this.springs(input);
     this.dust();
     if (run.free) this.park();
+    else if (this.ghost && run.running && Math.floor(run.time * 60) % 12 === 0) this.gap = this.ghost.gap(run.clock, r.p);
     this.host.tally(run);
   }
 
@@ -224,6 +253,19 @@ export class SkyMode {
         this.save();
         this.off = [0, 0, 0];
         return this.chase.skySnap(r);
+      case "lost":
+        snd.lost();
+        return this.host.lost(this.level!, run);
+      case "smash": {
+        const t = run.layout.toys![e.index]!;
+        snd.prop(t.kind === "tree" || t.kind === "stall" ? "crate" : t.kind === "car" || t.kind === "bus" ? "drum" : "pot");
+        if (t.kind === "tower") snd.boom(5);
+        this.chase.kick(t.kind === "tower" ? 0.3 : 0.1);
+        for (let k = 0; k < (this.low ? 6 : 14); k++) this.movers.smoke.emit(t.p[0] + (Math.random() - 0.5) * t.r * 2, t.p[1] + Math.random() * t.h, t.p[2] + (Math.random() - 0.5) * t.r * 2, { vx: (Math.random() - 0.5) * 8, vy: 2 + Math.random() * 5, vz: (Math.random() - 0.5) * 8, size: 1.5, life: 0.9, grow: 1.8, color: "#e6d8c2", alpha: 0.4 });
+        return;
+      }
+      case "place":
+        return;
       case "finish": {
         for (let k = 0; k < 4; k++) this.burst(add(r.p, [(k - 1.5) * 4, 5 + k, 0]), [["#ffd23f", "#ff5fa0"], ["#2fe0c4", "#ffffff"]][k % 2] as [string, string], 40);
         return this.host.finished(this.level!, run);
@@ -301,10 +343,10 @@ export class SkyMode {
     const q = (k: number) => (Math.random() - 0.5) * k;
     while (this.emit > 1) {
       this.emit--;
-      const side = Math.random() < 0.5 ? -0.62 : 0.62, back = add(add(add(r.p, r.fwd, -1.2), r.right, side), r.up, 0.12);
+      const side = Math.random() < 0.5 ? -0.62 : 0.62, back = add(add(add(r.p, r.fwd, -1.2 * r.size), r.right, side * r.size), r.up, 0.12);
       if (jet && (Math.random() < 0.7 || !slide)) {
-        const p = add(add(add(r.p, r.fwd, -1.75), r.right, side * 0.5), r.up, 0.45), v = add(mul(r.v, 0.62), r.fwd, -7);
-        this.movers.smoke.emit(p[0], p[1], p[2], { vx: v[0] + q(1.6), vy: v[1] + q(1.6), vz: v[2] + q(1.6), size: 0.3, life: 0.24, grow: 0.7, drag: 0.6, color: r.burning ? (Math.random() < 0.55 ? "#3f9dff" : "#ff7ae0") : Math.random() < 0.6 ? "#ff8a2c" : "#ffd23f", alpha: 0.9, glow: 3.4 });
+        const p = add(add(add(r.p, r.fwd, -1.75 * r.size), r.right, side * 0.5 * r.size), r.up, 0.45 * r.size), v = add(mul(r.v, 0.62), r.fwd, -7);
+        this.movers.smoke.emit(p[0], p[1], p[2], { vx: v[0] + q(1.6), vy: v[1] + q(1.6), vz: v[2] + q(1.6), size: 0.3 * r.size, life: 0.24, grow: 0.7, drag: 0.6, color: r.burning ? (Math.random() < 0.55 ? "#3f9dff" : "#ff7ae0") : Math.random() < 0.6 ? "#ff8a2c" : "#ffd23f", alpha: 0.9, glow: 3.4 });
       } else {
         const level = r.driftLevel;
         if (Math.random() < 0.62) this.movers.smoke.emit(back[0], back[1], back[2], { vx: r.v[0] * 0.25 + q(1.6), vy: 0.6 + Math.random() * 0.6, vz: r.v[2] * 0.25 + q(1.6), size: 0.5, life: 0.95, grow: 2.8, color: "#ece6e0", alpha: 0.32 });
@@ -330,7 +372,7 @@ export class SkyMode {
     const run = this.run!, r = run.rig, w = this.was, m = this.model;
     const p = lerp(w.p, r.p, k), fwd = unit(lerp(w.fwd, r.fwd, k), r.fwd), up0 = lerp(w.up, r.up, k), up = unit(add(up0, fwd, -dot(up0, fwd)), r.up);
     // In the air the rickshaw turns around its middle, not around its wheels.
-    const free = r.grounded ? 0 : clamp(r.airTime * 4, 0, 1), goal: V3 = free ? mul(add(unit(lerp(r.up, [0, 1, 0], free), [0, 1, 0]), up, -1), 0.95) : [0, 0, 0];
+    const free = r.grounded ? 0 : clamp(r.airTime * 4, 0, 1), goal: V3 = free ? mul(add(unit(lerp(r.up, [0, 1, 0], free), [0, 1, 0]), up, -1), 0.95 * r.size) : [0, 0, 0];
     this.off = r.grounded ? mul(this.off, Math.exp(-14 * dt)) : add(this.off, sub(goal, this.off), 1 - Math.exp(-20 * dt));
     const at = add(p, this.off);
     basis(M, { t: fwd, n: up, r: [up[2] * fwd[1] - up[1] * fwd[2], up[0] * fwd[2] - up[2] * fwd[0], up[1] * fwd[0] - up[0] * fwd[1]] }, at);
@@ -342,13 +384,29 @@ export class SkyMode {
     m.update(dt, { forward: r.forward, steer: r.steer, braking: input.throttle < 0 && r.grounded, lean: this.lean, night: this.stage.mood.night, honk: false, pace: r.speed });
     const first = this.settings().camera === "first" && !over && run.clock > -0.9;
     m.inside(first);
-    if (over) this.chase.around(dt, at);
-    else if (run.clock < 0 && !this.chase.calm) this.chase.intro((run.clock + COUNTDOWN) / (COUNTDOWN - 1), at, fwd, up);
+    this.others(dt, k, run);
+    if (over) this.chase.around(dt, at, r.size);
+    else if (run.clock < 0 && !this.chase.calm) this.chase.intro((run.clock + COUNTDOWN) / (COUNTDOWN - 1), at, fwd, up, 7000, r.size);
     else if (first) this.chase.drive(dt, this.seat, { x: at[0], y: at[1], z: at[2], heading: Math.atan2(fwd[0], fwd[2]) }, { speed: r.speed, rush: r.burning || r.turbo > 0, steer: r.grounded ? r.steer : 0 }, true);
     else this.chase.sky(dt, at, r, run.world);
     this.view.update(dt, run, at);
     this.sound.drive({ speed: Math.min(42, r.speed), throttle: input.throttle, slide: Math.abs(r.slide), grounded: r.grounded, boost: r.turbo > 0 || r.burning, nitro: r.burning, braking: input.throttle < 0 });
   }
+  /** Rivals and the ghost. */
+  private others(dt: number, k: number, run: SkyRun) {
+    run.rivals.forEach((q, i) => {
+      const m = this.cast[i]!, r = q.rig, p = lerp(q.was, r.p, k);
+      m.root.visible = q.lost <= 0;
+      basis(M, { t: r.fwd, n: r.up, r: r.right }, p);
+      m.root.position.set(...p);
+      m.root.quaternion.setFromRotationMatrix(M);
+      m.update(dt, { forward: r.forward, steer: r.steer, braking: run.clock < 0, lean: 0, night: this.stage.mood.night, honk: false });
+      if ((r.burning || r.turbo > 0) && r.grounded && Math.random() < dt * 50) this.movers.smoke.emit(p[0] - r.fwd[0] * 1.6, p[1] + 0.45, p[2] - r.fwd[2] * 1.6, { vy: 0.4, size: 0.35, life: 0.28, grow: 0.7, color: "#ff8a2c", alpha: 0.9, glow: 3 });
+    });
+    const g = this.ghost && run.clock >= 0 && run.clock < this.ghost.time + 0.5 ? this.ghost.at(run.clock) : null;
+    this.ghostView.show(g, g ? len(sub(g.p, run.rig.p)) : 0, run.rig.size);
+  }
+
   /** How fast the edges of the picture rush by, 0 to 1. */
   get rush() {
     const r = this.run!.rig;

@@ -3,6 +3,8 @@ import type { Save } from "./save";
 import { CUPS, type CupId } from "./sim/race";
 import { STORY_ORDER } from "./sim/rides";
 import { LEVELS as SKY_LEVELS, type SkyLevelId } from "./sim/sky/levels";
+import { GIANTS } from "./sim/sky/giant";
+import { ROOFS } from "./sim/sky/roofs";
 
 /* ------------------------------------------------------------------- levels */
 
@@ -65,6 +67,8 @@ export const BADGES: readonly Badge[] = [
   { id: "flips", name: "Upside Down", text: "Land 50 flips and rolls", money: 200, xp: 200, won: (s) => s.total.flips >= 50 },
   { id: "combo", name: "Combo King", text: "Bank 10,000 points in one combo", money: 150, xp: 150, won: (s) => s.records.combo >= 10000 },
   { id: "gold", name: "All That Glitters", text: "Win a gold medal in every stunt level", money: 800, xp: 800, won: (s) => SKY_LEVELS.every((l) => s.sky.best[l.id]?.medal === 3) },
+  { id: "roofs", name: "Roof Runner", text: "Finish all three rooftop races", money: 200, xp: 200, won: (s) => ROOFS.every((l) => s.sky.best[l.id]) },
+  { id: "giant", name: "Big Wheels", text: "Finish all giant rickshaw challenges", money: 250, xp: 250, won: (s) => GIANTS.every((l) => s.sky.best[l.id]) },
   { id: "flowers", name: "Flower Seller", text: "Find 10 golden marigolds", money: 200, xp: 200, won: (s) => s.sky.flowers.length >= 10 },
   { id: "cups", name: "Cup Collector", text: "Win all three racing cups", money: 300, xp: 300, won: (s) => CUPS.every((c) => s.cups[c.id] === 1) },
   { id: "stories", name: "Keeper of Memories", text: "Help all ten passengers", money: 300, xp: 300, won: (s) => STORY_ORDER.every((id) => s.done.includes(id)) },

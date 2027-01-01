@@ -58,8 +58,8 @@ export type SkyEvent =
   | { type: "empty" };
 
 const DRIFT = [0.8, 1.8] as const;
-/** Height of the body's middle over the wheels. */
-const MIDDLE = 0.85;
+/** Height of the body's middle over the wheels, and from the middle to its side. */
+const MIDDLE = 0.85, SIDE = 0.85;
 
 export class Rig {
   p: V3 = [0, 0, 0];
@@ -96,7 +96,8 @@ export class Rig {
   tune: SkyTune = { ...PLAIN };
   events: SkyEvent[] = [];
 
-  constructor(readonly world: SkyWorld) {}
+  /** `size`: 1 is the ordinary rickshaw. A giant one is wider, turns in bigger circles and needs more time for everything. */
+  constructor(readonly world: SkyWorld, readonly size = 1) {}
 
   place(f: { p: V3; t: V3; n: V3 }, speed = 0) {
     this.p = f.p;
@@ -118,7 +119,7 @@ export class Rig {
     return cross(this.fwd, this.up);
   }
   get middle(): V3 {
-    return add(this.p, this.up, MIDDLE);
+    return add(this.p, this.up, MIDDLE * this.size);
   }
   get driftLevel(): 0 | 1 | 2 {
     return this.driftTime >= DRIFT[1] ? 2 : this.driftTime >= DRIFT[0] ? 1 : 0;
@@ -206,7 +207,7 @@ export class Rig {
     if (f > 1) f = Math.min(Math.max(f, goal), f + (before - Math.abs(side)) * (this.drifting ? 0.8 : 0.3));
 
     const speed = Math.abs(f), quick = Math.min(1, speed / SKY.topSpeed);
-    const limit = Math.min(speed / SKY.turnRadius, (SKY.maxYaw + (SKY.topSpeedYaw - SKY.maxYaw) * quick) * (0.7 + 0.3 * t.grip));
+    const limit = Math.min(speed / (SKY.turnRadius * (0.45 + 0.55 * this.size)), (SKY.maxYaw + (SKY.topSpeedYaw - SKY.maxYaw) * quick) * (0.7 + 0.3 * t.grip) / (1 + 0.18 * (this.size - 1)));
     let want = this.steer * limit * Math.sign(f || 1);
     if (this.drifting) want = this.driftSide * limit * 1.35 * (0.62 + 0.42 * this.steer * this.driftSide);
     this.yaw += (want - this.yaw) * Math.min(1, 11 * dt);
@@ -226,7 +227,8 @@ export class Rig {
     const glue = n[1] < 0.3 ? (Math.abs(f) > 12 ? SKY.glue * 1.6 : 0) : SKY.glue;
     if (free > need + glue) return this.leave(dt);
 
-    const next = add(this.p, this.v, dt);
+    const carried = this.world.speedOf(q.ribbon);
+    const next = add(this.p, carried ? add(this.v, carried) : this.v, dt);
     const u = this.world.under(next, 0.9, 0.9);
     if (!u) return this.leave(dt);
     const v0 = len(this.v);
@@ -245,12 +247,18 @@ export class Rig {
 
   /** Barriers at the edge, and the sides of kicker ramps. */
   private walls(u: Under) {
-    const room = u.w - 0.85, side = Math.sign(u.u) || 1;
+    const body = SIDE * this.size, room = u.w - body, side = Math.sign(u.u) || 1;
     if (Math.abs(u.u) > room && (side > 0 ? u.railR : u.railL) && !this.world.open(add(u === this.road ? this.p : this.p, u.r, side * 1.6), u.ribbon)) this.scrape(mul(u.r, -side), Math.abs(u.u) - room);
+    const rib = this.world.layout.ribbons[u.ribbon]!;
+    if (rib.box) {
+      const nose = body * 1.5;
+      if (u.s < nose) this.scrape(u.t, nose - u.s);
+      else if (u.s > rib.length - nose) this.scrape(mul(u.t, -1), u.s - rib.length + nose);
+    }
     this.world.near(this.p, (q) => {
-      if (!this.world.layout.ribbons[q.ribbon]!.solid || q.ribbon === u.ribbon || q.h > -0.8 || q.h < -6 || Math.abs(q.u) > q.w + 0.7) return;
+      if (!this.world.layout.ribbons[q.ribbon]!.solid || q.ribbon === u.ribbon || q.h > -0.8 * this.size || q.h < -6 * this.size || Math.abs(q.u) > q.w + body - 0.15) return;
       const s = Math.sign(q.u) || 1;
-      this.scrape(mul(q.r, s), q.w + 0.7 - Math.abs(q.u));
+      this.scrape(mul(q.r, s), q.w + body - 0.15 - Math.abs(q.u));
     });
   }
   private scrape(n: V3, depth: number) {
@@ -261,7 +269,7 @@ export class Rig {
     const facing = -dot(this.fwd, n);
     // Turn the nose along the wall, like in the city.
     if (facing > 0.02) this.fwd = unit(add(this.fwd, n, Math.min(facing, 0.05 + -into * 0.01)));
-    if (-into > 3) this.events.push({ type: "hit", force: -into, at: add(add(this.p, n, -0.9), this.up, 0.5) });
+    if (-into > 3) this.events.push({ type: "hit", force: -into, at: add(add(this.p, n, -0.9 * this.size), this.up, 0.5) });
   }
 
   private leave(dt: number) {
@@ -327,6 +335,7 @@ export class Rig {
 
   private move(dt: number) {
     const was = this.p;
+    // What the platform below did in this step counts as its own movement, not ours.
     this.v = [this.v[0], Math.max(-62, this.v[1] - GRAVITY * dt), this.v[2]];
     this.p = add(this.p, this.v, dt);
     let down: Under | null = null;

@@ -232,7 +232,12 @@ h1 span + span { color: var(--cream); }
 /* Sky Stunt */
 #skybar { position: absolute; left: var(--l); top: calc(var(--t) + 42px); font: 400 20px/1.22 var(--paint); text-shadow: 0.05em 0.06em 0 var(--maroon-deep), 0 2px 10px rgb(40 10 20 / 0.7); font-variant-numeric: tabular-nums; }
 #sb-time { font-size: 44px; line-height: 1; color: var(--yellow); }
-#sb-time:empty { display: none; }
+#skybar p:empty { display: none; }
+#sb-place { font-size: 34px; line-height: 1.05; color: var(--yellow); }
+#sb-ghost { color: #ffb29a; }
+#sb-ghost.ahead { color: #7df0dc; }
+.touch #sb-place { font-size: 24px; }
+#sky-park[hidden] { display: none; }
 #split { position: absolute; inset: 17% 0 auto; display: grid; justify-items: center; opacity: 0; text-shadow: 0.04em 0.05em 0 var(--maroon-deep), 0 2px 14px rgb(40 10 20 / 0.8); }
 #split b { font: 400 44px/1 var(--paint); color: #7df0dc; font-variant-numeric: tabular-nums; }
 #split small { font-size: 18px; font-weight: 700; }

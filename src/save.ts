@@ -2,7 +2,8 @@
 import type { Paint } from "./render/rickshaw-model";
 import { STORY_ORDER, type StoryId } from "./sim/rides";
 import { LEVELS, PARTS, STOCK, type CupId, type Workshop } from "./sim/race";
-import { LEVELS as SKY_LEVELS, type SkyLevelId } from "./sim/sky/levels";
+import { ALL_LEVELS, type SkyLevelId } from "./sim/sky/levels";
+import type { GhostChoice } from "./ghosts";
 import type { Count, Row } from "./progress";
 import type { QualityChoice } from "./quality";
 import { storage } from "./portal";
@@ -79,6 +80,8 @@ export interface Settings {
   /** Camera shake and speed blur. */
   shake: boolean;
   city: CityLight;
+  /** Which earlier run drives along. */
+  ghost: GhostChoice;
 }
 export const VERSION = 2;
 const KEY = "memory-rickshaw:save";
@@ -89,7 +92,7 @@ const fresh = (): Save => ({
   money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0,
   version: VERSION, xp: 0, vehicle: "classic", vehicles: ["classic"], look: { ...PLAIN_LOOK }, sky: { best: {}, flowers: [], tasks: [], squares: [] },
   records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, badges: [], boards: {},
-  settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "day" },
+  settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "day", ghost: "best" },
 });
 
 const isBox = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -112,7 +115,7 @@ function second(s: Save, raw: Record<string, unknown>) {
   }
   const sky = isBox(raw.sky) ? raw.sky : {}, best = isBox(sky.best) ? sky.best : {};
   s.sky = { best: {}, flowers: words(sky.flowers), tasks: words(sky.tasks), squares: words(sky.squares) };
-  for (const l of SKY_LEVELS) {
+  for (const l of ALL_LEVELS) {
     const b = best[l.id];
     if (isBox(b) && num(b.time) > 0) s.sky.best[l.id] = { time: num(b.time), score: Math.floor(num(b.score)), medal: Math.floor(num(b.medal, 0, 3)) };
   }
@@ -134,7 +137,7 @@ function second(s: Save, raw: Record<string, unknown>) {
   const q = isBox(raw.settings) ? raw.settings : {};
   s.settings = {
     camera: q.camera === "first" ? "first" : "third", distance: q.distance === 0 || q.distance === 2 ? q.distance : 1, sound: num(q.sound, 0, 1, 1), music: num(q.music, 0, 1, 1),
-    shake: q.shake !== false, city: q.city === "sunset" || q.city === "night" ? q.city : "day",
+    shake: q.shake !== false, city: q.city === "sunset" || q.city === "night" ? q.city : "day", ghost: q.ghost === "last" || q.ghost === "off" ? q.ghost : "best",
   };
 }
 

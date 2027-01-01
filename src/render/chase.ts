@@ -121,7 +121,7 @@ export class Chase {
     this.ahead = unit(add(this.ahead, sub(goal, this.ahead), ease(r.grounded ? 7.5 : 4, dt)), goal);
     const f = unit(flat(this.ahead, this.up), this.ahead);
     this.lifted += (Math.min(1.6, r.grounded ? 0 : r.airTime) - this.lifted) * ease(r.grounded ? 3 : 1.6, dt);
-    const back = ((tall ? 8 : 6.4) + speed * 0.055 + this.lifted * 3) * this.away, high = (tall ? 3.9 : 2.9) + speed * 0.012 + this.lifted * 0.9;
+    const big = 0.12 + 0.88 * r.size, back = ((tall ? 8 : 6.4) + speed * 0.055 + this.lifted * 3) * this.away * big, high = ((tall ? 3.9 : 2.9) + speed * 0.012 + this.lifted * 0.9) * big;
     let p = add(add(at, this.ahead, -back), this.up, high);
     // Stay out of other roads: come up through them, or duck below.
     world.near(p, (q) => {
@@ -134,7 +134,7 @@ export class Chase {
     this.first = this.filming = false;
     c.position.set(p[0] + j(), p[1] + j(), p[2] + j());
     c.up.set(...this.up);
-    c.lookAt(this.look.set(...add(add(at, f, 5), this.up, 1.2 - this.lifted * 0.5)));
+    c.lookAt(this.look.set(...add(add(at, f, 5 * big), this.up, (1.2 - this.lifted * 0.5) * big)));
     c.up.set(0, 1, 0);
     // The picture leans a little into a bend.
     if (!this.calm && r.grounded) c.rotateZ(-r.yaw * 0.022);
@@ -144,13 +144,13 @@ export class Chase {
     this.gliding(dt, { x: at[0], y: at[1], z: at[2] });
   }
   /** Before a start the camera flies once around the rickshaw and stops behind it. `k` goes from 0 to 1. */
-  intro(k: number, at: V3, fwd: V3, up: V3, far = 7000) {
-    const q = 1 - (1 - Math.min(1, k)) ** 3, a = (1 - q) * 2.5, d = 15 - 8 * q, r = cross(fwd, up), c = this.camera;
-    const p = add(add(add(at, fwd, -Math.cos(a) * d), r, Math.sin(a) * d), up, 5.4 - 2.3 * q);
+  intro(k: number, at: V3, fwd: V3, up: V3, far = 7000, size = 1) {
+    const q = 1 - (1 - Math.min(1, k)) ** 3, a = (1 - q) * 2.5, d = (15 - 8 * q) * size, r = cross(fwd, up), c = this.camera;
+    const p = add(add(add(at, fwd, -Math.cos(a) * d), r, Math.sin(a) * d), up, (5.4 - 2.3 * q) * size);
     this.range(0.3, far);
     c.position.set(...p);
     c.up.set(...up);
-    c.lookAt(this.look.set(...add(add(at, fwd, 5 * q), up, 1.2)));
+    c.lookAt(this.look.set(...add(add(at, fwd, 5 * q * size), up, 1.2 * size)));
     c.up.set(0, 1, 0);
     c.fov = this.fov = c.aspect < 1 ? 74 : 60;
     c.updateProjectionMatrix();
@@ -161,12 +161,12 @@ export class Chase {
     this.reach = 1;
   }
   /** Turns slowly around a finished run. */
-  around(dt: number, at: V3) {
+  around(dt: number, at: V3, size = 1) {
     this.turning += dt * (this.calm ? 0 : 0.24);
-    const c = this.camera, d = c.aspect < 1 ? 12 : 10.5;
+    const c = this.camera, d = (c.aspect < 1 ? 12 : 10.5) * size;
     this.range(0.3, 7000);
-    c.position.set(at[0] + Math.sin(this.turning) * d, at[1] + 3.1, at[2] + Math.cos(this.turning) * d);
-    c.lookAt(this.look.set(at[0], at[1] + (c.aspect < 1 ? -2.4 : -1.9), at[2]));
+    c.position.set(at[0] + Math.sin(this.turning) * d, at[1] + 3.1 * size, at[2] + Math.cos(this.turning) * d);
+    c.lookAt(this.look.set(at[0], at[1] + (c.aspect < 1 ? -2.4 : -1.9) * size, at[2]));
     c.fov = this.fov = 56;
     c.updateProjectionMatrix();
     this.first = false;

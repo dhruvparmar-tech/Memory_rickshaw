@@ -1,10 +1,10 @@
 /** What you see in the sky besides the roads: gates, turbo arrows, coins, marigolds and things that swing across. */
-import { AdditiveBlending, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, type Material, type Object3D, type Texture } from "three";
-import { movingAt, type SkyRun } from "../../sim/sky/run";
-import type { Gate, Moving } from "../../sim/sky/track";
+import { AdditiveBlending, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type Material, type Object3D, type Texture } from "three";
+import { movingAt, toyAt, type SkyRun } from "../../sim/sky/run";
+import { shifted, type Gate, type Moving, type Toy } from "../../sim/sky/track";
 import { PARK_TASKS, type ParkTaskId } from "../../sim/sky/park";
 import { add, mul } from "../../sim/sky/vec";
-import { Geo, glow, rgb, S, type P3 } from "../geo";
+import { Geo, glass, glow, rgb, S, type P3, type RGB } from "../geo";
 import type { Smoke } from "../movers";
 import { surface, U } from "../surfaces";
 import { basis, buildRoads, LOOKS } from "./road";
@@ -12,7 +12,81 @@ import { buildScape } from "./scape";
 
 export type SkyLook = keyof typeof LOOKS;
 const NEON: Record<SkyLook, [string, number, string]> = { day: ["#ffd23f", 0.12, "#ff7a1c"], gold: ["#ffb52e", 0.25, "#ff6a1c"], dusk: ["#ff4fa0", 1.3, "#ffb52e"], night: ["#1fd0ff", 2.6, "#ff3fb0"] };
-const M = new Matrix4(), T = new Matrix4();
+const M = new Matrix4(), T = new Matrix4(), AXIS = new Vector3();
+const TINT = ["#e5a93c", "#e2887c", "#7fb79a", "#5e97c9", "#f4f0e4", "#cf6f4a", "#b18bbf", "#d8334a"];
+const GREY: RGB = [0.8, 0.8, 0.8];
+/** Toys for the giant rickshaw: real size, so you are the one who is too big. */
+const TOYS: Record<Toy["kind"], () => Geo> = {
+  house() {
+    const g = new Geo();
+    g.s = S.plastic;
+    g.rbox(0, 2.5, 0, 7, 5, 6.4, 0.25, GREY);
+    g.as(S.paint, () => {
+      for (const s of [-1, 1]) g.sheet([s * 4, 4.8, 3.7], [s * 4, 4.8, -3.7], [0, 7.4, -3.7], [0, 7.4, 3.7], rgb("#c8402a"));
+      for (const z of [-3.2, 3.2]) g.tri([-3.5, 5, z], [3.5, 5, z], [0, 7.2, z], rgb("#f4f0e4"), true);
+    });
+    for (const z of [-1, 1]) g.as(glass(0.9), () => {
+      for (const x of [-2, 2]) g.box(x, 2.4, z * 3.18, 1.4, 1.4, 0.1, rgb("#3a5c70"));
+    });
+    g.box(0, 0, 3.22, 1.5, 2.6, 0.12, rgb("#6b3f2a"));
+    return g;
+  },
+  shop() {
+    const g = new Geo();
+    g.s = S.plastic;
+    g.rbox(0, 2.1, 0, 7, 4.2, 5.4, 0.2, GREY);
+    for (let k = 0; k < 7; k++) g.sheet([-3.5 + k, 2.9, 2.7], [-2.5 + k, 2.9, 2.7], [-2.5 + k, 2.4, 4.2], [-3.5 + k, 2.4, 4.2], rgb(k % 2 ? "#fff6e2" : "#d8232f"));
+    g.box(0, 4.1, 2.3, 6, 1, 0.3, rgb("#a3222c"));
+    g.box(0, 0.2, 2.72, 5.4, 2.1, 0.1, rgb("#5a3a2a"));
+    return g;
+  },
+  tree() {
+    const g = new Geo();
+    g.s = S.wood;
+    g.cyl(0, 0, 0, 0.5, 0.35, 2.4, 8, rgb("#7a5234"));
+    g.s = S.plastic;
+    for (const [y, r] of [[3.1, 2.1], [4.6, 1.6], [5.8, 1]] as const) g.ball(0, y, 0, r, r * 0.8, r, rgb("#3f9a4a"), 12);
+    return g;
+  },
+  car() {
+    const g = new Geo();
+    g.s = S.paint;
+    g.rbox(0, 0.72, 0, 1.7, 0.7, 3.5, 0.25, GREY);
+    g.rbox(0, 1.25, -0.2, 1.4, 0.6, 1.8, 0.2, rgb("#26303a"));
+    for (const x of [-0.8, 0.8]) for (const z of [-1.1, 1.1]) g.wheel(x, 0.36, z, 0.36, 0.26, 10, rgb("#1f1c24"), rgb("#e4e7ec"));
+    return g;
+  },
+  bus() {
+    const g = new Geo();
+    g.s = S.paint;
+    g.rbox(0, 1.75, 0, 2.4, 2.5, 7.6, 0.3, GREY);
+    g.as(glass(0.9), () => {
+      for (const s of [-1, 1]) g.box(s * 1.2, 1.9, 0, 0.06, 0.8, 6.4, rgb("#3a4c58"));
+    });
+    for (const x of [-1.05, 1.05]) for (const z of [-2.4, 2.4]) g.wheel(x, 0.5, z, 0.5, 0.36, 12, rgb("#1f1c24"), rgb("#e4e7ec"));
+    return g;
+  },
+  stall() {
+    const g = new Geo();
+    g.s = S.wood;
+    g.box(0, 0.7, 0, 2.4, 0.3, 1.6, rgb("#8a5a35"));
+    for (const x of [-1.1, 1.1]) for (const z of [-0.7, 0.7]) g.box(x, 0, z, 0.12, 2.5, 0.12, rgb("#8a5a35"));
+    g.s = S.cloth;
+    g.lathe(0, 2.3, 0, [[1.8, 0], [1.1, 0.4], [0.001, 0.8]], 8, GREY);
+    for (let k = 0; k < 6; k++) g.ball(-0.9 + k * 0.36, 1.15, (k % 2) * 0.5 - 0.25, 0.24, 0.2, 0.24, rgb(["#ff8a1c", "#d8334a", "#8fb158"][k % 3]!), 8);
+    return g;
+  },
+  tower() {
+    const g = new Geo();
+    g.s = S.plastic;
+    // Building blocks, one on top of the other.
+    for (let k = 0; k < 4; k++) {
+      g.rbox((k % 2) * 0.5 - 0.25, 2 + k * 4, (k % 3) * 0.4 - 0.4, 7.4 - k * 0.5, 3.9, 7.4 - k * 0.5, 0.3, k % 2 ? GREY : rgb(["#d8232f", "#ffd23f"][(k / 2) % 2]!));
+      for (const [x, z] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]] as const) g.cyl(x, 3.9 + k * 4, z, 0.8, 0.8, 0.3, 12, GREY);
+    }
+    return g;
+  },
+};
 
 export class SkyView {
   readonly group = new Group();
@@ -22,6 +96,7 @@ export class SkyView {
   private coins: InstancedMesh | null = null;
   private flowers: InstancedMesh | null = null;
   private moving: { m: Moving; body: Object3D }[] = [];
+  private toys: { kind: Toy["kind"]; mesh: InstancedMesh; list: number[] }[] = [];
   private tasks: { id: ParkTaskId; veil: ShaderMaterial; group: Group }[] = [];
   private readonly mats;
   private readonly bright;
@@ -46,6 +121,7 @@ export class SkyView {
     for (const gate of run.free ? [] : run.layout.gates) this.gate(gate, light);
     this.loot(run, kept, prefix);
     for (const m of run.layout.moving) this.obstacle(m, light);
+    this.toyBox(run);
     if (run.free) for (const t of PARK_TASKS) {
       const veil = curtain("#ff5fa0"), g = new Group(), ring = new Geo();
       ring.s = glow(0.3);
@@ -77,6 +153,7 @@ export class SkyView {
     this.gates = [];
     this.moving = [];
     this.tasks = [];
+    this.toys = [];
     this.coins = this.flowers = null;
     this.taken.clear();
   }
@@ -212,6 +289,38 @@ export class SkyView {
     this.taken.clear();
   }
 
+  private toyBox(run: SkyRun) {
+    const all = run.layout.toys;
+    if (!all?.length) return;
+    for (const kind of Object.keys(TOYS) as Toy["kind"][]) {
+      const list = all.map((_, i) => i).filter((i) => all[i]!.kind === kind);
+      if (!list.length) continue;
+      const mesh = new InstancedMesh(TOYS[kind]().build(), this.mats.tint, list.length);
+      list.forEach((i, k) => mesh.setColorAt(k, new Color(TINT[all[i]!.tint % TINT.length]!)));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.toys.push({ kind, mesh, list });
+      this.set.add(mesh);
+    }
+  }
+  private moveToys(run: SkyRun) {
+    for (const { mesh, list } of this.toys) {
+      list.forEach((i, k) => {
+        const t = run.layout.toys![i]!, hit = run.tumbles[i], q = toyAt(t, hit ? hit.at : run.time), d = hit ? run.time - hit.at : 0;
+        if (hit && d > 3) M.makeScale(0, 0, 0);
+        else {
+          M.makeRotationY(q.rot);
+          if (hit) M.premultiply(T.makeRotationAxis(AXIS.set(hit.v[2], 0, -hit.v[0]).normalize(), d * hit.spin));
+          const s = hit ? Math.min(1, (3 - d) * 2) : 1;
+          M.multiply(T.makeScale(s, s, s));
+          M.setPosition(q.p[0] + (hit ? hit.v[0] * d : 0), q.p[1] + (hit ? Math.max(-90, hit.v[1] * d - 11 * d * d) : 0), q.p[2] + (hit ? hit.v[2] * d : 0));
+        }
+        mesh.setMatrixAt(k, M);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   /** Show which park challenges are still waiting, done, or running. */
   mark(done: readonly string[], now: string | null) {
     for (const t of this.tasks) {
@@ -222,6 +331,11 @@ export class SkyView {
 
   update(dt: number, run: SkyRun, eye: P3) {
     const t = U.uTime.value;
+    this.moveToys(run);
+    for (const o of this.set.children[0]?.children ?? []) {
+      const move = o.userData.ribbon === undefined ? null : run.layout.ribbons[o.userData.ribbon as number]!.move;
+      if (move) o.position.set(...shifted(move, run.time).at);
+    }
     for (const { m, body } of this.moving) {
       const q = movingAt(m, run.time), w = run.time * m.rate + m.phase, f = m.at;
       if (m.kind === "slider") basis(body.matrix, f, q.a);

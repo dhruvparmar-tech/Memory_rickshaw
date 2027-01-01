@@ -12,7 +12,7 @@ const RAD = Math.PI / 180;
 const UP: V3 = [0, 1, 0];
 
 /** How a piece of road is painted: plain, arrows before a ramp, landing zone, festival square. */
-export type Paint = "road" | "arrows" | "land" | "plaza" | "wood";
+export type Paint = "road" | "arrows" | "land" | "plaza" | "wood" | "roof" | "mat";
 export interface Node {
   p: V3;
   /** Along the road, out of the surface, and to the right. */
@@ -36,7 +36,18 @@ export interface Ribbon {
   length: number;
   /** A solid wedge (kicker ramps): you cannot drive through its side. */
   solid: boolean;
+  /** Walls at both ends too: an arena. */
+  box?: boolean;
+  /** A platform that slides to and fro: where to, in metres, and how fast. */
+  move?: { by: V3; rate: number; phase: number };
 }
+/** Where a sliding platform is now, compared with where it was drawn, and its speed. */
+export function shifted(m: NonNullable<Ribbon["move"]>, time: number): { at: V3; v: V3 } {
+  const w = time * m.rate + m.phase;
+  return { at: mul(m.by, Math.sin(w)), v: mul(m.by, Math.cos(w) * m.rate) };
+}
+/** Small things in the world of the giant rickshaw that fly away when it hits them. */
+export interface Toy { kind: "house" | "shop" | "tree" | "car" | "bus" | "stall" | "tower"; p: V3; rot: number; r: number; h: number; tint: number; /** Cars drive round and round: radius of their way and speed. */ drive?: { r: number; rate: number } }
 /** Where something stands on a road: ribbon, metres along it, metres to the right, height above it. */
 export interface Spot { ribbon: number; s: number; u: number; h: number }
 export interface Frame { p: V3; t: V3; n: V3; r: V3; w: number }
@@ -59,6 +70,7 @@ export interface Layout {
   coins: Coin[];
   pads: Pad[];
   moving: Moving[];
+  toys?: Toy[];
 }
 
 export class Pen {
@@ -112,7 +124,7 @@ export class Pen {
     this.nodes.push({ ...f, s: last ? last.s + d : 0, railL: this.rail === "both" || this.rail === "left", railR: this.rail === "both" || this.rail === "right", bend: 0, paint: this.paint, pace: this.pace });
   }
   /** Finish the ribbon that is being drawn. */
-  flush(solid = false): this {
+  flush(solid = false, more: Pick<Ribbon, "box" | "move"> = {}): this {
     const q = this.nodes;
     if (!q.length) return this;
     this.nodes = [];
@@ -120,7 +132,7 @@ export class Pen {
       const b = q[Math.max(0, i - 1)]!, c = q[Math.min(q.length - 1, i + 1)]!;
       a.bend = -dot(a.t, mul(sub(c.n, b.n), 1 / Math.max(0.01, c.s - b.s)));
     });
-    Object.assign(this.out.ribbons[this.id]!, { length: q[q.length - 1]!.s, solid });
+    Object.assign(this.out.ribbons[this.id]!, { length: q[q.length - 1]!.s, solid }, more);
     return this;
   }
 
@@ -371,11 +383,16 @@ export interface Under extends Spot {
 
 export class SkyWorld {
   private readonly grid = new Map<number, number[]>();
+  /** Sliding platforms are not in the grid: there are only a few, so they are simply tried one by one. */
+  private readonly sliding: number[] = [];
+  /** Game time, for the sliding platforms. */
+  time = 0;
   readonly lowest: number;
 
   constructor(readonly layout: Layout) {
     let low = 1e9;
     layout.ribbons.forEach((rib, k) => {
+      if (rib.move) return void this.sliding.push(k);
       for (let i = 0; i < rib.nodes.length - 1; i++) {
         const a = rib.nodes[i]!, b = rib.nodes[i + 1]!, id = k * 65536 + i, seen = new Set<number>();
         low = Math.min(low, a.p[1]);
@@ -396,13 +413,26 @@ export class SkyWorld {
 
   /** Calls back for every road near this point: also when it is a little outside the edge, above or below. */
   near(p: V3, each: (u: Under) => void) {
-    for (const id of this.grid.get(key(p[0], p[1], p[2])) ?? []) {
+    for (const id of this.grid.get(key(p[0], p[1], p[2])) ?? []) this.piece(id, p, each);
+    for (const k of this.sliding) {
+      const rib = this.layout.ribbons[k]!, q = sub(p, shifted(rib.move!, this.time).at), a = rib.nodes[0]!, reach = rib.length + a.w + 4;
+      if (Math.abs(q[0] - a.p[0]) > reach || Math.abs(q[2] - a.p[2]) > reach || Math.abs(q[1] - a.p[1]) > 24) continue;
+      for (let i = 0; i < rib.nodes.length - 1; i++) this.piece(k * 65536 + i, q, each);
+    }
+  }
+  /** How fast the ground under a ribbon moves. */
+  speedOf(ribbon: number): V3 | null {
+    const m = this.layout.ribbons[ribbon]!.move;
+    return m ? shifted(m, this.time).v : null;
+  }
+  private piece(id: number, p: V3, each: (u: Under) => void) {
+    {
       const rib = this.layout.ribbons[id >> 16]!, i = id & 65535, a = rib.nodes[i]!, b = rib.nodes[i + 1]!;
       // Each piece owns the space between the planes of its two cross-sections.
       const f0 = (p[0] - a.p[0]) * a.t[0] + (p[1] - a.p[1]) * a.t[1] + (p[2] - a.p[2]) * a.t[2];
-      if (f0 < -1e-6) continue;
+      if (f0 < -1e-6) return;
       const f1 = (p[0] - b.p[0]) * b.t[0] + (p[1] - b.p[1]) * b.t[1] + (p[2] - b.p[2]) * b.t[2];
-      if (f1 > 1e-6) continue;
+      if (f1 > 1e-6) return;
       const k = f0 - f1 > 1e-9 ? f0 / (f0 - f1) : 0;
       const c = lerp(a.p, b.p, k), n = unit(lerp(a.n, b.n, k)), t = unit(flat(lerp(a.t, b.t, k), n)), r = cross(t, n), d = sub(p, c);
       each({ ribbon: id >> 16, s: a.s + (b.s - a.s) * k, u: dot(d, r), h: dot(d, n), n, t, r, w: a.w + (b.w - a.w) * k, bend: a.bend + (b.bend - a.bend) * k, railL: a.railL, railR: a.railR });

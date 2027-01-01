@@ -235,6 +235,25 @@ void paintSurface(inout vec3 col) {
       vec2 pl = vec2(u * 0.4, s * 1.55); float id = floor(pl.y); float gap = smoothstep(0.0, 0.07, fract(pl.y)) * smoothstep(1.0, 0.93, fract(pl.y));
       c = vec3(0.4, 0.23, 0.115) * (0.62 + 0.6 * hash1(vec2(id, 3.0))) * (0.7 + 0.55 * texture2D(uDetail, vec2(u * 0.12, s * 1.3)).r) * mix(1.0, 0.25 + 0.75 * gap, near1);
       gRough = 0.9; gBump = gap * 0.02;
+    } else if (what == 6.0) {
+      // The front of a tall house under a roof track: here u runs along the wall and s is the height.
+      vec2 g = q / vec2(3.1, 3.4), m = fract(g), id = floor(g); float h = hash1(id + floor(vW.xz * 0.02));
+      vec2 w = smoothstep(vec2(0.2, 0.24), vec2(0.23, 0.27), m) * smoothstep(vec2(0.8, 0.86), vec2(0.77, 0.83), m); float win = w.x * w.y;
+      float lit = step(1.0 - uLit.x, h * 0.98 + 0.01);
+      c = col * (0.72 + 0.34 * b.g + 0.12 * a.r) * mix(1.0, 0.78, smoothstep(0.93, 0.97, m.y)) * (1.0 - 0.3 * smoothstep(0.55, 0.9, a.a) * b.g);
+      c = mix(c, mix(vec3(0.05, 0.075, 0.1), vec3(0.2, 0.1, 0.04), lit), win); gRough = mix(0.85, 0.16, win); gMetal = win * 0.3 * (1.0 - lit);
+      gGlow += mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.78, 0.45), fract(h * 17.0)) * lit * win * 0.75;
+    } else if (what == 7.0) {
+      // A play mat: streets on felt, with a stitched edge.
+      vec2 g = abs(fract(q / 42.0) - 0.5) * 42.0; float road = 1.0 - smoothstep(4.2, 4.5, min(g.x, g.y)), mid = (1.0 - smoothstep(0.12, 0.3, min(g.x, g.y))) * step(0.5, fract((q.x + q.y) / 6.0));
+      float chk = step(0.5, fract(floor(q.x / 42.0 + 0.5) * 0.5 + floor(q.y / 42.0 + 0.5) * 0.5));
+      c = mix(vec3(0.12, 0.42, 0.16), vec3(0.2, 0.5, 0.18), chk) * (0.8 + 0.35 * f.r); c = mix(c, vec3(0.17, 0.25, 0.42) * (0.85 + 0.3 * f.r), road); c = mix(c, vec3(0.95, 0.9, 0.7), mid * road);
+      gRough = 0.95;
+    } else if (what == 5.0) {
+      // A flat roof: warm slabs, patched with tar.
+      vec2 g = q / 1.6, m = fract(g); float edge = smoothstep(0.0, 0.035, min(min(m.x, 1.0 - m.x), min(m.y, 1.0 - m.y)));
+      c = vec3(0.5, 0.36, 0.26) * (0.7 + 0.3 * hash1(floor(g)) + 0.25 * b.g) * (0.88 + 0.2 * f.r) * mix(1.0, 0.6 + 0.4 * edge, near1);
+      c = mix(c, vec3(0.16, 0.14, 0.14), smoothstep(0.62, 0.66, b.g * 0.8 + a.g * 0.2)); gRough = 0.88; gBump = edge * 0.01;
     } else if (what == 3.0) {
       // A festival square: stone tiles and a giant rangoli.
       vec2 g = q * 0.5; vec2 m = fract(g); float edge = smoothstep(0.0, 0.03, min(min(m.x, 1.0 - m.x), min(m.y, 1.0 - m.y)));
@@ -263,7 +282,7 @@ void paintSurface(inout vec3 col) {
         c = mix(c, vec3(0.9, 0.62, 0.1), k * 0.9);
       }
     }
-    if (what != 3.0 || e < 1.2) {
+    if (what != 6.0 && (what != 3.0 || e < 1.2)) {
       float kerb = smoothstep(0.62, 0.58, e);
       c = mix(c, mix(col, vec3(0.9, 0.84, 0.7), step(0.5, fract(s / 3.0))) * (0.8 + 0.3 * a.g), kerb);
       gGlow += uNeon * smoothstep(0.13, 0.05, abs(e - 0.72)) * (0.8 + 0.35 * sin(s * 0.08 - uTime * 3.0));

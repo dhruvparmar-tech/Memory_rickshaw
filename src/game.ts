@@ -9,6 +9,8 @@ import { Markers } from "./render/markers";
 import { Memories } from "./render/memories";
 import { coinShape } from "./render/sky/view";
 import { buildWorkshop, WORKSHOP } from "./render/workshop";
+import { ghosts } from "./ghosts";
+import { GhostView } from "./render/ghost";
 import { Movers, worldAt } from "./render/movers";
 import type { Actor } from "./render/people";
 import { RaceView } from "./render/race";
@@ -27,9 +29,10 @@ import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, t
 import { CHAPTERS, FARES, MOON_PADS, PADS, Rides, STORIES, STORY_ORDER, type MemoryWorld, type PieceKind, type Result, type RideEvent, type StoryId, type Waiting } from "./sim/rides";
 import { Traffic, VEHICLES } from "./sim/traffic";
 import { World } from "./sim/world";
-import { levelOpen, LEVELS as SKY_LEVELS, medalFor, type SkyLevel } from "./sim/sky/levels";
+import { levelOpen, listOf, medalFor, type SkyLevel } from "./sim/sky/levels";
 import { SKY, type SkyInput } from "./sim/sky/rig";
 import type { SkyRun } from "./sim/sky/run";
+import { Recorder, type Ghost } from "./sim/ghost";
 import { StuntBook } from "./sim/stunts";
 import { SkyMode, type Place } from "./sky-mode";
 import { LIGHTS, ownKey, raceTune, SHELVES, skyTune, tankSize, vehicleOf, type Look } from "./vehicles";
@@ -105,7 +108,7 @@ export class Game {
   /** Whoever is getting in, sitting in the back, or saying goodbye. */
   private guest: { actor: Actor; who: Waiting; at: "road" | "seat" | "bye"; t: number } | null = null;
   private wiping = false;
-  private readonly sky: SkyMode;
+  readonly sky: SkyMode;
   private readonly workshop: Group;
   /** Points for stunts on the ground. */
   private book = new StuntBook();
@@ -119,6 +122,11 @@ export class Game {
   /** Where the settings, the challenges and the garage were opened from. */
   private behind: Mode = "title";
   private saving = 0;
+  /** Your own earlier race on the same cup. */
+  private readonly raceGhost: GhostView;
+  private ghost: { run: Ghost | null; tape: Recorder; gap: number | null } = { run: null, tape: new Recorder(), gap: null };
+  /** Which list of levels is open: sky, roofs or the giant ones. */
+  private shelf: "sky" | "roof" | "giant" = "sky";
 
   constructor(canvas: HTMLCanvasElement) {
     this.stage = new Stage(canvas, this.plan, this.small);
@@ -135,7 +143,7 @@ export class Game {
     const loose = new Group();
     loose.add(this.model.root, this.skids.mesh);
     this.sky = new SkyMode(this.stage, this.chase, this.model, this.movers, this.hud, this.sound, () => this.save.settings, {
-      coin: (kind, id) => this.skyCoin(kind, id), finished: (l, r) => this.skyDone(l, r),
+      coin: (kind, id) => this.skyCoin(kind, id), finished: (l, r) => this.skyDone(l, r), lost: (l, r) => this.skyLost(l, r),
       task: (t) => {
         const first = !this.save.sky.tasks.includes(t.id);
         if (first) this.save.sky.tasks.push(t.id);
@@ -150,13 +158,14 @@ export class Game {
         this.earn(0, 25);
       },
       tally: (r) => this.skyTally(r),
-    }, dot, this.small);
+    }, dot, this.small, art);
+    this.raceGhost = new GhostView(art, this.small, { id: "", ...RIVALS[0]! });
     this.workshop = buildWorkshop(this.small);
     this.spots = cityCoins(this.plan, this.world);
     this.cityCoins = new InstancedMesh(coinShape().build(), surface({ low: this.small, keep: true }), this.spots.length);
     this.cityCoins.frustumCulled = false;
     this.cityCoins.castShadow = true;
-    loose.add(this.workshop, this.cityCoins);
+    loose.add(this.raceGhost.root, this.workshop, this.cityCoins);
     this.stage.add(this.movers.group, this.memories.group, this.markers.group, this.souvenirs.group, this.raceView.group, loose);
     this.rides = new Rides(this.plan, this.save);
     this.keepsakes();
@@ -225,7 +234,7 @@ export class Game {
     for (const n of [1, 2]) {
       on(`open-garage-${n}`, () => this.openGarage());
       on(`open-race-${n}`, () => this.openRaces());
-      on(`open-sky-${n}`, () => this.openSky());
+      on(`open-sky-${n}`, () => this.openSky("sky"));
       on(`open-board-${n}`, () => this.openBoard());
       on(`open-settings-${n}`, () => this.openSettings());
     }
@@ -242,7 +251,7 @@ export class Game {
     on("se-levels", () => {
       this.endSky();
       this.behind = "title";
-      this.openSky();
+      this.openSky(this.shelf);
     });
     on("se-title-btn", () => this.toTitle());
     on("p-again", () => this.again());
@@ -539,8 +548,9 @@ export class Game {
 
   /* -------------------------------------------------------------- sky stunt */
 
-  private openSky() {
-    this.hud.levels(this.save, (id) => void this.startSky(id));
+  private openSky(shelf: "sky" | "roof" | "giant") {
+    this.shelf = shelf;
+    this.hud.levels(this.save, shelf, (id) => void this.startSky(id));
     this.menu("sky");
   }
   async startSky(place: Place) {
@@ -552,7 +562,7 @@ export class Game {
     this.later = [];
     this.sound.start();
     this.sound.pause(false);
-    this.hud.label("wait-text", "Climbing into the sky…");
+    this.hud.label("wait-text", place === "park" || listOf(place)[0]!.id === "highway" ? "Climbing into the sky…" : listOf(place)[0]!.rivals ? "Climbing onto the roof…" : "Blowing up the tyres…");
     this.go("wait");
     const soft = () => new Promise<void>((r) => setTimeout(r, 30));
     await soft();
@@ -575,14 +585,16 @@ export class Game {
     this.go("play");
     this.hud.banner(park ? "Sky Park" : this.sky.level!.name);
     if (park) this.hud.say(this.save.sky.tasks.length ? "Pink lights are challenges. Marigolds are hidden." : "Drive anywhere. Pink lights start a challenge.", 6);
-    else if (!this.save.total.flips) this.after(4.6, () => this.hud.say(touch ? "In the air: let go of GO and press it again for a flip. DRIFT and steer for a roll." : "In the air: S or a fresh W for a flip, Space and A or D for a roll.", 7));
+    else if (this.sky.level!.smash) this.after(3.6, () => this.hud.say(`Knock over ${this.sky.level!.smash} toys!`, 4));
+    else if (!this.save.total.flips && !this.sky.level!.size) this.after(4.6, () => this.hud.say(touch ? "In the air: let go of GO and press it again for a flip. DRIFT and steer for a roll." : "In the air: S or a fresh W for a flip, Space and A or D for a roll.", 7));
   }
   private skyAgain() {
     this.sky.restart(this.save.sky.flowers);
     this.beginSky();
   }
   private skyNext() {
-    const i = SKY_LEVELS.findIndex((l) => l.id === this.sky.place), next = SKY_LEVELS[i + 1];
+    const list = listOf(this.sky.place), i = list.findIndex((l) => l.id === this.sky.place), next = this.sky.run?.over ? null : list[i + 1];
+    if (this.sky.run?.over) return this.skyAgain();
     if (next) void this.startSky(next.id);
     else this.toTitle();
   }
@@ -636,7 +648,15 @@ export class Game {
     s.sky.flowers.push(id);
     this.earn(40, 50);
   }
+  private skyLost(l: SkyLevel, r: SkyRun) {
+    const old = this.save.sky.best[l.id];
+    this.after(1.4, () => {
+      this.hud.skyEnd({ level: l, time: r.clock, best: old?.time ?? null, record: false, medal: 0, place: 1, rivals: 0, lost: true, score: r.book.score, bestScore: old?.score ?? 0, combo: r.book.best.combo, falls: r.falls, coins: r.coins, money: 0, xp: 0, news: [`${r.smashed} of ${l.smash} toys`], next: null });
+      this.go("skyend");
+    });
+  }
   private skyDone(l: SkyLevel, r: SkyRun) {
+    const newGhost = ghosts.put(l.id, r.tape.pack(r.finished!, new Date().toISOString().slice(0, 10), this.save.vehicle));
     const s = this.save, time = r.finished!, medal = medalFor(l, time), old = s.sky.best[l.id], score = r.book.score;
     const first = !old, better = Math.max(0, medal - (old?.medal ?? 0));
     s.sky.best[l.id] = { time: Math.min(old?.time ?? 1e9, time), score: Math.max(old?.score ?? 0, score), medal: Math.max(old?.medal ?? 0, medal) };
@@ -644,14 +664,17 @@ export class Game {
     board.add(LIST.time(l.id), time, true);
     if (score) board.add(LIST.score(l.id), score, false);
     if (r.book.best.combo) board.add(LIST.combo, r.book.best.combo, false);
-    const money = Math.round((first ? l.pay : l.pay / 3) + better * l.pay * 0.25 + score / 250), xp = Math.round((first ? l.xp : l.xp / 3) + better * 30 + score / 100);
-    const level = levelFrom(s.xp).level, next = SKY_LEVELS[SKY_LEVELS.indexOf(l) + 1] ?? null;
+    // The winner of a race gets more.
+    const win = l.rivals ? [0.5, 0.25, 0.1][r.place - 1] ?? 0 : 0;
+    const money = Math.round((first ? l.pay : l.pay / 3) * (1 + win) + better * l.pay * 0.25 + score / 250), xp = Math.round((first ? l.xp : l.xp / 3) + better * 30 + score / 100);
+    const level = levelFrom(s.xp).level, list = listOf(l.id), next = list[list.indexOf(l) + 1] ?? null;
     this.add("stunts", 1);
     this.skyTally(r);
     s.money += money;
     const up = gainXp(s, xp), news: string[] = [];
     if (up) levelPrize(s, up);
     if (first && next) news.push(`New level open: ${next.name}`);
+    if (newGhost && !first) news.push("Your ghost drives faster now");
     news.push(...settle(s).filter((p) => p.kind !== "level").map((p) => (p.kind === "badge" ? `Achievement: ${p.name}` : `Challenge: ${p.text}`)));
     const now = levelFrom(s.xp).level;
     if (now > level) news.push(`You are level ${now}`);
@@ -663,7 +686,7 @@ export class Game {
       this.sound.boom(30);
     });
     this.after(1.9, () => {
-      this.hud.skyEnd({ level: l, time, best: s.sky.best[l.id]!.time, record: !old || time < old.time, medal, score, bestScore: s.sky.best[l.id]!.score, combo: r.book.best.combo, falls: r.falls, coins: r.coins, money, xp, news, next });
+      this.hud.skyEnd({ level: l, time, best: s.sky.best[l.id]!.time, record: !old || time < old.time, medal, place: r.place, rivals: r.rivals.length, score, bestScore: s.sky.best[l.id]!.score, combo: r.book.best.combo, falls: r.falls, coins: r.coins, money, xp, news, next });
       this.go("skyend");
       this.sound.fanfare(Math.max(1, medal));
       this.hud.purse(s.money);
@@ -735,6 +758,7 @@ export class Game {
     this.book = new StuntBook();
     this.world.fences = this.race.track.barriers;
     this.raceView.open(this.race);
+    this.ghost = { run: ghosts.get(`cup-${id}`, this.save.settings.ghost), tape: new Recorder(), gap: null };
     this.hud.track = this.race.track.spots;
     this.savePose();
     this.chase.snap(this.player);
@@ -751,6 +775,7 @@ export class Game {
   private endRace() {
     if (!this.race) return;
     this.race = null;
+    this.raceGhost.show(null, 0);
     this.later = [];
     this.traffic.clear(false);
     this.world.fences = [];
@@ -822,6 +847,7 @@ export class Game {
         s.cups[r.cup.id] = Math.min(s.cups[r.cup.id] ?? 9, e.place);
         this.add("races", 1);
         this.book.bank();
+        ghosts.put(`cup-${r.cup.id}`, this.ghost.tape.pack(e.time, new Date().toISOString().slice(0, 10), s.vehicle));
         const place = localBoard(s).add(LIST.race(r.cup.id), e.time, true), best = localBoard(s).top(LIST.race(r.cup.id))[0]!.value;
         const xp = [150, 110, 80, 50, 40, 30, 25][e.place - 1] ?? 25;
         this.earn(0, xp);
@@ -1159,6 +1185,11 @@ export class Game {
       this.raceView.save(race);
       race.step((x, z) => raceRules(worldAt(x, z) as MemoryWorld | 0));
       p.rules = raceRules(worldAt(p.x, p.z) as MemoryWorld | 0);
+      if (race.running && race.me.time === null) {
+        const q = { p: [p.x, p.y, p.z] as const, fwd: [Math.sin(p.heading), 0, Math.cos(p.heading)] as const, up: [0, 1, 0] as const };
+        this.ghost.tape.add(race.clock, q);
+        if (this.ghost.run && Math.floor(race.clock * 60) % 12 === 0) this.ghost.gap = this.ghost.run.gap(race.clock, q.p);
+      }
       for (const e of race.events.splice(0)) this.onRace(e);
     } else if (this.mode === "play") {
       this.rides.step(STEP, { x: p.x, y: p.y, z: p.z, speed: Math.hypot(p.vx, p.vz) });
@@ -1447,7 +1478,11 @@ export class Game {
       m.update(dt, { forward: p.forward, steer: p.steer, braking: input.throttle < 0 || this.rides.state === "boarding", lean: this.lean, night: this.stage.mood.night, honk: false, pace: speed });
       this.moveGuest(dt, pose);
       this.markers.update(dt, this.rides, { ...pose, speed }, !this.race && (this.mode === "play" || this.mode === "result"), this.mode === "play" && this.race?.me.time == null, cam.position, this.race ? this.race.track.at(this.race.me.total + 24) : null);
-      if (this.race) this.raceView.update(dt, k, this.race, this.stage.mood.night, cam.position);
+      if (this.race) {
+        this.raceView.update(dt, k, this.race, this.stage.mood.night, cam.position);
+        const g = this.ghost.run && this.race.clock >= 0 && this.race.clock < this.ghost.run.time + 0.5 ? this.ghost.run.at(this.race.clock) : null;
+        this.raceGhost.show(g, g ? Math.hypot(g.p[0] - pose.x, g.p[2] - pose.z) : 0);
+      }
       const l = Math.hypot(pose.x - cam.position.x, pose.z - cam.position.z) || 1;
       this.movers.update(this.time, dt, { x: cam.position.x, z: cam.position.z, dx: (pose.x - cam.position.x) / l, dz: (pose.z - cam.position.z) / l, far: this.small ? 130 : 190 });
       this.movers.puffs.update(dt);
@@ -1471,7 +1506,7 @@ export class Game {
         x: pose.x, z: pose.z, heading: pose.heading, speed, drift: p.driftTime / TUNE.charge[1], level: p.driftLevel, drifting: p.drifting, boosting: p.boost > 0, tank: this.tank, burning: this.burning,
       }, this.dots(), !this.race);
       if (this.mode === "play") this.hud.combo(this.book);
-      if (this.race) this.hud.raceBar(this.race);
+      if (this.race) this.hud.raceBar(this.race, this.ghost.gap);
     }
     this.stage.render(cam, this.chase.calm ? 0 : p.boost > 0 ? 1 : clamp((Math.abs(p.forward) - 14) / 30, 0, 0.18));
   }
@@ -1509,10 +1544,12 @@ export class Game {
     }
     if (this.mode === "play") {
       const next = run.next, dots: Dot[] = next ? [{ x: next.p[0], z: next.p[2], color: "#2fe0c4", big: true }] : run.free ? sky.dots() : [];
+      for (const q of run.rivals) dots.push({ x: q.rig.p[0], z: q.rig.p[2], color: "#ff5fa0" });
+      if (sky.level?.smash) run.layout.toys!.forEach((t, i) => !run.tumbles[i] && dots.push({ x: t.p[0], z: t.p[2], color: "#ffb52e" }));
       this.hud.update(dt, { x: r.p[0], z: r.p[2], heading: Math.atan2(r.v[0] + r.fwd[0], r.v[2] + r.fwd[2]), speed: r.speed, drift: r.driftCharge, level: r.driftLevel, drifting: r.drifting, boosting: r.turbo > 0, tank: r.tank, burning: r.burning }, dots, false);
       const t = sky.task;
       if (run.free) this.hud.setGoal(t ? `${t.t.text} · ${Math.ceil(t.left)} s` : "");
-      this.hud.skyBar({ name: sky.level?.name ?? "Sky Park", time: run.free ? "" : clock2(Math.max(0, run.finished ?? run.clock)), gates: run.free ? `${this.save.sky.tasks.length} / 7 challenges` : `Gate ${run.passed} / ${run.checks}`, score: run.book.score });
+      this.hud.skyBar({ name: sky.level?.name ?? "Sky Park", time: run.free ? "" : clock2(Math.max(0, run.finished ?? run.clock)), gates: run.free ? `${this.save.sky.tasks.length} / 7 challenges` : sky.level!.smash ? `${run.smashed} / ${run.checks} toys` : `Gate ${run.passed} / ${run.checks}`, score: run.book.score, place: run.rivals.length ? `${run.place} / ${run.rivals.length + 1}` : "", ghost: sky.gap });
       this.hud.combo(run.book);
     }
     this.stage.render(cam, this.chase.calm ? 0 : sky.rush);

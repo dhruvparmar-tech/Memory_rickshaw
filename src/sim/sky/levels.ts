@@ -2,9 +2,13 @@
  * Eight stunt levels and the open sky park. Each is drawn with the pen from track.ts. `npm test` sends a robot over every
  * metre with the real physics, so nothing here can be impossible to drive.
  */
+import { GIANTS } from "./giant";
+import { ROOFS } from "./roofs";
 import { Pen, type Layout } from "./track";
 
-export type SkyLevelId = "highway" | "ramp" | "spiral" | "bridge" | "drop" | "loop" | "neon" | "final";
+export type SkyLevelId = "highway" | "ramp" | "spiral" | "bridge" | "drop" | "loop" | "neon" | "final" | RoofId | GiantId;
+export type RoofId = "bazaar-roofs" | "crane-site" | "skyline";
+export type GiantId = "giant-town" | "giant-smash" | "giant-leap" | "giant-maze";
 export type SkyLight = "day" | "gold" | "dusk" | "night";
 export interface SkyLevel {
   id: SkyLevelId;
@@ -18,6 +22,14 @@ export interface SkyLevel {
   /** Money and experience for the first finish; later finishes pay a third. */
   pay: number;
   xp: number;
+  /** How many rivals race against you. */
+  rivals?: number;
+  /** The rickshaw is this many times bigger. */
+  size?: number;
+  /** Knock over so many small things to finish; there are no gates then. */
+  smash?: number;
+  /** Seconds until the level is lost. */
+  limit?: number;
   draw(): Layout;
 }
 
@@ -148,10 +160,13 @@ export const LEVELS: readonly SkyLevel[] = [
       .straight(30).gate("finish", 4).straight(90, { half: 17 }).done(),
   },
 ];
-export const levelOf = (id: SkyLevelId) => LEVELS.find((l) => l.id === id)!;
+/** Every list of levels, for saves and records. */
+export const ALL_LEVELS: readonly SkyLevel[] = [...LEVELS, ...ROOFS, ...GIANTS];
+export const listOf = (id: string): readonly SkyLevel[] => [LEVELS, ROOFS, GIANTS].find((l) => l.some((q) => q.id === id)) ?? LEVELS;
+export const levelOf = (id: SkyLevelId) => ALL_LEVELS.find((l) => l.id === id)!;
 /** A level opens when the one before it is finished. */
 export const levelOpen = (id: SkyLevelId, done: readonly string[]) => {
-  const i = LEVELS.findIndex((l) => l.id === id);
-  return i === 0 || done.includes(LEVELS[i - 1]!.id);
+  const list = listOf(id), i = list.findIndex((l) => l.id === id);
+  return i === 0 || done.includes(list[i - 1]!.id);
 };
 export const medalFor = (l: SkyLevel, time: number): 0 | 1 | 2 | 3 => (time <= l.times[0] ? 3 : time <= l.times[1] ? 2 : time <= l.times[2] ? 1 : 0);
