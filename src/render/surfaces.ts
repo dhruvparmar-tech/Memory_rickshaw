@@ -174,7 +174,11 @@ void paintSurface(inout vec3 col) {
   vec3 an = abs(vWN);
   bool up = an.y > 0.6;
   vec2 uv = up ? vW.xz : (an.x > an.z ? vW.zy : vW.xy);
-  float wall = texture2D(uWall, mapUv(vW.xz)).r * 8.0;
+  #ifdef FAR
+    float wall = 8.0;
+  #else
+    float wall = texture2D(uWall, mapUv(vW.xz)).r * 8.0;
+  #endif
 
   if (kind == 1.0 || kind == 7.0) {
     vec4 a = texture2D(uDetail, uv * 0.42);
@@ -442,7 +446,11 @@ void paintSurface(inout vec3 col) {
   #endif
 
   // Light from lamps, baked into a picture of the city.
-  float power = mix(uLampPower.x, uLampPower.y, inside);
+  #ifdef FAR
+    float power = 0.0;
+  #else
+    float power = mix(uLampPower.x, uLampPower.y, inside);
+  #endif
   if (power > 0.0) {
     vec2 at = vW.xz + vWN.xz * 0.9;
     vec3 lamp = texture2D(uLamps, mapUv(at)).rgb;
@@ -492,6 +500,8 @@ export interface SurfaceOptions {
   transparent?: boolean;
   /** Keeps its own colours in every world (the rickshaw and the people in it). */
   keep?: boolean;
+  /** Outside the city: no baked shade of walls and lamps there. */
+  far?: boolean;
   /** A road in the sky: its geometry says where on the road every point is. */
   track?: boolean;
   /** For things in a memory: 0 grows inside the wave, 1 shrinks inside it, 2 stays. */
@@ -508,6 +518,7 @@ function defines(o: SurfaceOptions): Record<string, string | number> {
   if (!o.low) d.FINE = 1;
   if (o.keep) d.KEEP = 1;
   if (o.track) d.TRACK = 1;
+  if (o.far) d.FAR = 1;
   return d;
 }
 const HEAD = /* glsl */ `
@@ -563,7 +574,7 @@ export function surface(o: SurfaceOptions = {}): MeshStandardMaterial {
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n  gl_FragColor.rgb = waveEdge(haze(gl_FragColor.rgb));");
   };
   // Materials with different options must not share a compiled program.
-  const key = JSON.stringify([o.role, o.city, o.pivot, o.limbs, o.sway, o.tint, o.cutout, o.clearcoat, o.low, !!o.map, o.keep, o.track]);
+  const key = JSON.stringify([o.role, o.city, o.pivot, o.limbs, o.sway, o.tint, o.cutout, o.clearcoat, o.low, !!o.map, o.keep, o.track, o.far]);
   m.customProgramCacheKey = () => key;
   m.envMapIntensity = 1;
   return m;

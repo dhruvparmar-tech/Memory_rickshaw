@@ -5,6 +5,7 @@ import { BADGES, dailyTasks, dayOf, levelFrom, LIST, localBoard, totalScore, typ
 import { HORNS, PAINTS, type Save, type Settings } from "../save";
 import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "../sim/plan";
 import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
+import { districtAt, DISTRICTS, inTown, type Land } from "../sim/land";
 import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
 import { GIANTS } from "../sim/sky/giant";
 import { ALL_LEVELS, levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
@@ -15,7 +16,7 @@ import type { StuntBook, StuntEvent } from "../sim/stunts";
 import { ownKey, SHELVES, VEHICLES, type Look } from "../vehicles";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings";
+export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas";
 export interface Dot { x: number; z: number; color: string; big?: boolean }
 export type Shelf = "vehicle" | "paint" | keyof Look | "parts" | "horn";
 const TABS: readonly [Shelf, string, string][] = [
@@ -63,13 +64,13 @@ export class Hud {
   private tank = -1;
   private readonly tankBar = document.querySelector<HTMLElement>("#nitro u")!;
 
-  constructor(private readonly plan: CityPlan) {
+  constructor(private readonly plan: CityPlan, private readonly land: Land) {
     this.mapImage = drawMap(plan);
   }
 
   screen(name: ScreenName) {
     document.body.dataset.screen = name;
-    for (const id of ["title", "pause", "garage", "result", "race", "podium", "sky", "skyend", "board", "settings"]) $(id).toggleAttribute("inert", name !== id);
+    for (const id of ["title", "pause", "garage", "result", "race", "podium", "sky", "skyend", "board", "settings", "atlas"]) $(id).toggleAttribute("inert", name !== id);
     // A button that was just pressed must not react to Space or Enter while driving.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
@@ -183,7 +184,7 @@ export class Hud {
     const paid = save.daily.day === dayOf() ? save.daily.paid : [], left = dailyTasks(dayOf()).filter((t) => !paid.includes(t.id)).length;
     $("badge-dot").hidden = !left;
     $("badge-dot").textContent = String(left);
-    $("drive-text").textContent = save.done.length < STORY_ORDER.length ? `Passenger ${save.done.length + 1} of ${STORY_ORDER.length}` : "The open city";
+    $("drive-text").textContent = save.done.length < STORY_ORDER.length ? `Open world · passenger ${save.done.length + 1} of ${STORY_ORDER.length}` : "The open world";
     this.purse(save.money);
   }
 
@@ -368,6 +369,96 @@ export class Hud {
     set("sb-ghost", d.ghost === null ? "" : `${d.ghost > 0 ? "+" : "−"}${Math.abs(d.ghost).toFixed(1)} s ghost`);
     $("sb-ghost").classList.toggle("ahead", (d.ghost ?? 1) <= 0);
     set("sb-score", `${d.score.toLocaleString("en-IN")} pts`);
+  }
+  /** The big map. Places you have been to can be visited again at once. */
+  atlas(save: Save, me: { x: number; z: number; heading: number }, dots: readonly Dot[], go: (id: string) => void) {
+    const c = $<HTMLCanvasElement>("atlas-map"), g = c.getContext("2d")!, k = c.width / 1000, X = (x: number) => (x + 760) * k, Z = (z: number) => (z + 640) * k * 0.86;
+    g.fillStyle = "#8fa860";
+    g.fillRect(0, 0, c.width, c.height);
+    // Hills as soft shadows, from the real height map.
+    for (let x = -756; x < 240; x += 12) for (let z = -636; z < 730; z += 14) {
+      const h = this.land.height(x, z);
+      if (h < 5) continue;
+      g.fillStyle = `rgb(110 82 48 / ${Math.min(0.62, h / 190)})`;
+      g.fillRect(X(x - 6), Z(z - 7), 12.5 * k, 14.5 * k * 0.86);
+    }
+    g.fillStyle = "#3f9aa3";
+    g.beginPath();
+    g.moveTo(X(212), 0);
+    g.lineTo(c.width, 0);
+    g.lineTo(c.width, c.height);
+    g.lineTo(X(218), c.height);
+    g.fill();
+    for (const [color, more] of [["#5a3a22", 9], ["#fff1cf", 3]] as const) for (const r of this.land.roads) {
+      g.beginPath();
+      r.spots.forEach((q, i) => (i ? g.lineTo(X(q.x), Z(q.z)) : g.moveTo(X(q.x), Z(q.z))));
+      g.lineWidth = more + (r.kind === "highway" ? 6 : r.kind === "street" ? 3 : 0);
+      g.strokeStyle = color;
+      g.lineCap = g.lineJoin = "round";
+      g.stroke();
+    }
+    g.drawImage(this.mapImage, 2 * 38, 2 * 46, 2 * 436, 2 * 434, X(-222), Z(-214), 436 * k, 434 * k * 0.86);
+    g.strokeStyle = "#a3222c";
+    g.lineWidth = 5;
+    g.strokeRect(X(-222), Z(-214), 432 * k, 432 * k * 0.86);
+    g.setLineDash([9, 7]);
+    g.lineWidth = 4;
+    g.strokeStyle = "#2b2430";
+    g.beginPath();
+    g.moveTo(X(-560), Z(-262));
+    g.lineTo(X(190), Z(-262));
+    g.stroke();
+    g.setLineDash([]);
+    g.textAlign = "center";
+    for (const d of DISTRICTS) {
+      const seen = save.places.includes(d.id);
+      g.beginPath();
+      g.arc(X(d.x), Z(d.z), 11, 0, 6.3);
+      g.fillStyle = seen ? "#ffd23f" : "#8a7a6a";
+      g.strokeStyle = "#5a0f16";
+      g.lineWidth = 4;
+      g.fill();
+      g.stroke();
+      g.font = '27px "Yatra One", serif';
+      g.lineWidth = 7;
+      g.strokeStyle = "#5a0f16";
+      const text = seen ? d.name : "?", half = g.measureText(text).width / 2 + 10, tx = Math.max(half, Math.min(c.width - half, X(d.x)));
+      g.strokeText(text, tx, Z(d.z) - 20);
+      g.fillStyle = "#fff6df";
+      g.fillText(text, tx, Z(d.z) - 20);
+    }
+    for (const d of dots) {
+      g.beginPath();
+      g.arc(X(d.x), Z(d.z), d.big ? 9 : 6, 0, 6.3);
+      g.fillStyle = d.color;
+      g.lineWidth = 2;
+      g.strokeStyle = "#2b2430";
+      g.fill();
+      g.stroke();
+    }
+    g.save();
+    g.translate(X(me.x), Z(me.z));
+    g.rotate(Math.PI - me.heading);
+    g.beginPath();
+    g.moveTo(0, -22);
+    g.lineTo(15, 16);
+    g.lineTo(0, 8);
+    g.lineTo(-15, 16);
+    g.closePath();
+    g.fillStyle = "#a3222c";
+    g.strokeStyle = "#fff6df";
+    g.lineWidth = 5;
+    g.stroke();
+    g.fill();
+    g.restore();
+    $("atlas-info").textContent = `${save.places.length} of ${DISTRICTS.length} districts found`;
+    $("atlas-list").replaceChildren(...DISTRICTS.map((d) => {
+      const seen = save.places.includes(d.id), b = el("button");
+      b.disabled = !seen;
+      b.append(el("b", seen ? d.name : "Not found yet"), el("small", seen ? d.about : d.x < -300 ? "Somewhere in the west" : d.z < -240 ? "Somewhere in the north" : d.z > 240 ? "Somewhere in the south" : "Inside the city"));
+      b.addEventListener("click", () => go(d.id));
+      return b;
+    }));
   }
   /** Time and weather. */
   air(text: string) {
@@ -627,6 +718,8 @@ export class Hud {
       }
     }
     if (x > ROAD_X[5] + HALF_X[5]) best = "Lake Ghat";
+    // Between two districts the old name simply stays.
+    if (!inTown(x, z)) best = districtAt(x, z)?.name ?? this.street;
     if (best === this.street) return void (this.since = 0);
     if (best !== this.candidate) {
       this.candidate = best;
@@ -656,6 +749,26 @@ export class Hud {
     // The map turns, so "up" is always the way you are facing.
     g.rotate(heading + Math.PI);
     g.drawImage(this.mapImage, -x - 260, -z - 260, 520, 520);
+    if (!sky) {
+      // Country roads near us.
+      g.lineJoin = g.lineCap = "round";
+      for (const r of this.land.roads) {
+        g.beginPath();
+        let on = false;
+        for (let i = 0; i < r.spots.length; i += 2) {
+          const q = r.spots[i]!;
+          if (Math.abs(q.x - x) > 130 || Math.abs(q.z - z) > 130) on = false;
+          else if (on) g.lineTo(q.x - x, q.z - z);
+          else {
+            g.moveTo(q.x - x, q.z - z);
+            on = true;
+          }
+        }
+        g.strokeStyle = r.kind === "track" || r.kind === "hill" ? "#f0dcae" : "#fff6df";
+        g.lineWidth = r.half * 2;
+        g.stroke();
+      }
+    }
     if (sky) {
       // The city is far below; the roads in the sky are bright.
       g.fillStyle = "rgb(60 24 60 / 0.62)";

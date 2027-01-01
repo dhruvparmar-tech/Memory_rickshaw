@@ -88,6 +88,7 @@ describe("progress", () => {
     s.sky.flowers = Array.from({ length: 10 }, (_, i) => `x:${i}`);
     s.cups = { chowk: 1, lake: 1, memory: 1 };
     s.chase = { best: { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 }, escapes: 3 };
+    s.places = Array.from({ length: 12 }, (_, i) => `p${i}`);
     s.taxi = { level: 6, jobs: 9, earned: 9, perfect: 1 };
     s.done = ["dadi", "captain", "chintu", "gulabo", "pemba", "zoya", "devaki", "rosie", "meera", "baba"];
     settle(s);

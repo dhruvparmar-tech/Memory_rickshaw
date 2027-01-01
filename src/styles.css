@@ -30,7 +30,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #broken p + p { margin-top: 10px; }
 
 .screen { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity 0.3s, visibility 0.3s; z-index: 3; }
-[data-screen="title"] #title, [data-screen="pause"] #pause, [data-screen="garage"] #garage, [data-screen="result"] #result, [data-screen="wait"] #wait, [data-screen="race"] #race, [data-screen="podium"] #podium, [data-screen="sky"] #sky, [data-screen="skyend"] #skyend, [data-screen="board"] #board, [data-screen="settings"] #settings { visibility: visible; opacity: 1; }
+[data-screen="title"] #title, [data-screen="pause"] #pause, [data-screen="garage"] #garage, [data-screen="result"] #result, [data-screen="wait"] #wait, [data-screen="race"] #race, [data-screen="podium"] #podium, [data-screen="sky"] #sky, [data-screen="skyend"] #skyend, [data-screen="board"] #board, [data-screen="settings"] #settings, [data-screen="atlas"] #atlas { visibility: visible; opacity: 1; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -273,11 +273,11 @@ h1 span + span { color: var(--cream); }
 #prizes .gone { opacity: 0; transform: translateX(40px); transition: 0.4s; animation: none; }
 @keyframes prize { from { opacity: 0; transform: translateX(80px); } }
 
-#sky, #skyend, #board, #settings { display: grid; place-items: center; padding: 14px; background: rgb(60 20 25 / 0.42); }
-#sky .plate, #board .plate { width: min(1000px, calc(100vw - 40px)); max-width: none; text-align: left; padding: 22px 26px; }
-#sky .plate, #board .plate, #skyend .plate, #settings .plate { max-height: calc(100dvh - 40px); overflow: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--yellow) transparent; }
-#sky header, #board header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
-#sky h2, #board h2 { font-size: 36px; line-height: 1; }
+#sky, #skyend, #board, #settings, #atlas { display: grid; place-items: center; padding: 14px; background: rgb(60 20 25 / 0.42); }
+#sky .plate, #board .plate, #atlas .plate { width: min(1000px, calc(100vw - 40px)); max-width: none; text-align: left; padding: 22px 26px; }
+#sky .plate, #board .plate, #skyend .plate, #settings .plate, #atlas .plate { max-height: calc(100dvh - 40px); overflow: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--yellow) transparent; }
+#sky header, #board header, #atlas header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+#sky h2, #board h2, #atlas h2 { font-size: 36px; line-height: 1; }
 #sky-park { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-items: center; text-align: left; padding: 15px 18px 12px; border-radius: 7px; color: var(--maroon-deep); background: linear-gradient(100deg, var(--yellow) 30%, #ff9f5c); font-weight: 700; line-height: 1.25; transition: filter 0.15s, transform 0.15s; }
 #sky-park b { font: 400 30px/1 var(--paint); }
 #sky-park small { grid-column: 2; font-size: 14px; }
@@ -340,6 +340,18 @@ h1 span + span { color: var(--cream); }
 .s-pick button:hover { background: #7a1a23; }
 .s-pick [aria-pressed="true"] { background: var(--yellow); color: var(--maroon-deep); }
 .s-pick input { width: 100%; height: 40px; margin: 0; accent-color: var(--yellow); }
+
+#map { pointer-events: auto; cursor: pointer; }
+#atlas-info { font-weight: 700; }
+#atlas .two { grid-template-columns: 1.25fr 1fr; align-items: start; }
+#atlas-map { width: 100%; max-height: calc(100dvh - 190px); object-fit: contain; border-radius: 6px; }
+#atlas-list { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+#atlas-list button { text-align: left; padding: 8px 11px 6px; border-radius: 6px; background: var(--maroon-deep); box-shadow: inset 0 0 0 2px rgb(255 210 63 / 0.35); line-height: 1.2; }
+#atlas-list button:not(:disabled):hover { background: #7a1a23; }
+#atlas-list button:disabled { opacity: 0.6; cursor: default; }
+#atlas-list b { display: block; font: 400 18px/1.1 var(--paint); color: var(--yellow); }
+#atlas-list small { font-size: 13px; }
+#atlas-ok { margin-top: 12px; }
 
 /* Police, derby */
 #wanted { position: absolute; left: var(--l); top: calc(var(--t) + 66px); width: 200px; padding: 7px 12px 9px; border-radius: 6px; background: rgb(90 15 22 / 0.8); }
@@ -431,7 +443,8 @@ body:has(#health:not([hidden])) #skybar { display: none; }
   #driver .plain { flex: 1 1 100%; }
   #sky-park { grid-template-columns: 1fr; }
   #sky-park small { grid-column: 1; }
-  .three { grid-template-columns: 1fr; gap: 14px; }
+  .three, #atlas .two { grid-template-columns: 1fr; gap: 14px; }
+  #atlas-map { max-height: 46dvh; }
   #sky .plate, #board .plate { padding: 18px 16px; }
   .two { grid-template-columns: 1fr; }
   #garage { place-items: end center; padding: 14px; }

@@ -97,6 +97,7 @@
           <button id="p-camera" class="plain solid">Camera</button>
           <button id="open-settings-2" class="plain solid">Settings</button>
           <button id="open-garage-2" class="plain solid">Garage</button>
+          <button id="open-map" class="plain solid">Map</button>
           <button id="open-taxi-2" class="plain solid">Taxi jobs</button>
           <button id="open-race-2" class="plain solid">Race</button>
           <button id="open-board-2" class="plain solid">Challenges</button>
@@ -215,6 +216,17 @@
           <div><h3>Records on this device</h3><div id="b-records"></div></div>
         </div>
         <button id="board-ok" class="plain solid">Back</button>
+      </div>
+    </section>
+
+    <section id="atlas" class="screen" aria-label="Map" inert>
+      <div class="plate">
+        <header><h2 class="paint">Map</h2><p id="atlas-info"></p></header>
+        <div class="two">
+          <canvas id="atlas-map" width="1000" height="1180" role="img" aria-label="Map of the city and the country around it"></canvas>
+          <div id="atlas-list"></div>
+        </div>
+        <button id="atlas-ok" class="plain solid">Back</button>
       </div>
     </section>
 

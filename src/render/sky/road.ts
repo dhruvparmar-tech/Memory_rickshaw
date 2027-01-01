@@ -1,6 +1,6 @@
 /** Turns the ribbons of a sky world into roads: painted deck, barriers, girders, towers and the balloons that hold them up. */
 import { BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Uint8BufferAttribute, Vector3, type MeshStandardMaterial } from "three";
-import { hillHeight } from "../../sim/hills";
+import { earth } from "../../sim/hills";
 import { Rng } from "../../sim/rng";
 import type { Layout, Node, Paint } from "../../sim/sky/track";
 import { add, cross, mul, unit, type V3 } from "../../sim/sky/vec";
@@ -167,7 +167,7 @@ function houses(g: Strip, nodes: readonly Node[], seed: number) {
     if (!top(nodes[i]!)) continue;
     let j = i;
     while (j + 1 < nodes.length && top(nodes[j + 1]!)) j++;
-    const part = nodes.slice(i, j + 1), c = rgb(walls[run++ % walls.length]!), down = Math.min(...part.map((q) => hillHeight(q.p[0], q.p[2]))) - 6;
+    const part = nodes.slice(i, j + 1), c = rgb(walls[run++ % walls.length]!), down = Math.min(...part.map((q) => earth.height(q.p[0], q.p[2]))) - 6;
     i = j;
     if (part.length < 2) continue;
     const wall = (a: V3, b: V3, n: V3, s0: number, s1: number) => {
@@ -215,7 +215,7 @@ export function buildRoads(layout: Layout, mats: { track: MeshStandardMaterial; 
     r.nodes.forEach((q, i) => {
       since += i ? q.s - r.nodes[i - 1]!.s : 0;
       if (since < (low ? 130 : 84) || q.n[1] < 0.84 || i < 3 || i > r.nodes.length - 4) return;
-      const [x, y, z] = q.p, ground = hillHeight(x, z), city = Math.abs(x) < 216 && Math.abs(z) < 216;
+      const [x, y, z] = q.p, ground = earth.height(x, z), city = Math.abs(x) < 216 && Math.abs(z) < 216;
       const clear = all.every((o) => o.p[1] > y - 3 || Math.hypot(o.p[0] - x, o.p[2] - z) > o.w + 7);
       since = 0;
       if (!city && clear && x < 205) return void towers.push([x, z, ground, y - 2.2]);

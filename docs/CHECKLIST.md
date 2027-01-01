@@ -29,6 +29,6 @@ Work happens on the branch `world-expansion`; `main` is the live 2.0 version. Ev
 - [x] F. Taxi business: rides, deliveries, company level
 - [x] G. Destruction derby
 - [x] H. Giant rickshaw challenges
-- [ ] I. Open world: districts outside the city, world map
+- [x] I. Open world: districts outside the city, world map
 - [ ] J. Online multiplayer (own server, two real clients)
 - [ ] K. Menu for all modes, achievements, phones, performance

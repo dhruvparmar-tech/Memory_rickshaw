@@ -73,7 +73,7 @@ export function buildScape(mats: { plain: MeshStandardMaterial; tint: MeshStanda
     m.frustumCulled = false;
     group.add(m);
   };
-  // Towns on the plain and villages on the hills.
+  // Towns on the plain.
   const house = new Geo(), grey: RGB = [0.82, 0.82, 0.82];
   house.s = S.plaster;
   house.box(0, -1, 0, 1, 2, 1, grey, { ao: 0.75 });
@@ -93,20 +93,14 @@ export function buildScape(mats: { plain: MeshStandardMaterial; tint: MeshStanda
       homes.push({ x, y: landHeight(x, z), z, rot: Math.round(rng.range(0, 4)) * 1.5708 + a, w: rng.range(12, 19), h: rng.range(7, 14) + Math.max(0, 1 - d * 1.5) * rng.range(8, 40), c: rng.pick(walls) });
     }
   }
-  for (let i = 0; i < (low ? 90 : 300); i++) {
-    const a = rng.range(0, 6.283), r = rng.range(300, 560), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (x > 120) continue;
-    homes.push({ x, y: hillHeight(x, z) - 0.5, z, rot: a, w: rng.range(6, 11), h: rng.range(5, 9), c: rng.pick(walls) });
-  }
   scatter(house, mats.tint, homes);
   const tree = new Geo();
   tree.s = S.leaf;
   tree.blob(0, 0.75, 0, 0.62, 0.72, 0.62, [0.75, 0.75, 0.75], { wob: 0.35, fine: true, seed: 3, dark: 0.45 });
   const trees: Parameters<typeof scatter>[2] = [], leaf = ["#5d8f3c", "#4c8240", "#7aa044", "#3f7a48"];
-  for (let i = 0; i < (low ? 500 : 1900); i++) {
-    const a = rng.range(0, 6.283), far = rng.chance(0.35), r = far ? rng.range(1000, 1900) : rng.range(285, 780), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (x > 190 && r < 800) continue;
-    trees.push({ x, y: (far ? landHeight(x, z) : hillHeight(x, z)) - 1, z, rot: a * 7, w: rng.range(7, 15), h: rng.range(7, 13), c: rng.pick(leaf) });
+  for (let i = 0; i < (low ? 200 : 700); i++) {
+    const a = rng.range(0, 6.283), r = rng.range(1000, 1900), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    trees.push({ x, y: landHeight(x, z) - 1, z, rot: a * 7, w: rng.range(7, 15), h: rng.range(7, 13), c: rng.pick(leaf) });
   }
   scatter(tree, mats.tint, trees);
 

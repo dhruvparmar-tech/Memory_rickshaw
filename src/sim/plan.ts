@@ -88,6 +88,8 @@ export interface CityPlan {
   decor: Decor[];
   /** Overhead bunting strings across lanes: [x0,z0,x1,z1,height]. */
   bunting: [number, number, number, number, number][];
+  /** Old walls beside the three gates. */
+  walls: BoxCollider[];
   chunkCount: number;
 }
 
@@ -127,7 +129,7 @@ export function createPlan(seed = 11): CityPlan {
   const rng = new Rng(seed);
   const plan: CityPlan = {
     blocks: [], buildings: [], boxes: [], circles: [], surfaces: [], mounds: [],
-    ramps: [], props: [], decor: [], bunting: [], chunkCount: 29,
+    ramps: [], props: [], decor: [], bunting: [], walls: [], chunkCount: 29,
   };
 
   for (let j = 0; j < 5; j++) {
@@ -147,6 +149,7 @@ export function createPlan(seed = 11): CityPlan {
   outerRing(plan, rng);
   flyover(plan);
   streetFurniture(plan, rng);
+  openGates(plan);
   return plan;
 }
 
@@ -404,6 +407,27 @@ function outerRing(plan: CityPlan, rng: Rng) {
   }
   props(plan, rng, "pot", LAKE_X - 5, -60, 6, 1.6);
   props(plan, rng, "pot", LAKE_X - 5, 60, 6, 1.6);
+}
+
+/** Three gates in the ring of houses. The houses in the way go; old walls fill what is left open beside the road. */
+export const OPENINGS = [{ x: 45, z: -206.6, axis: "x" }, { x: -213.6, z: -45, axis: "z" }, { x: -45, z: 210.6, axis: "x" }] as const;
+export const GATE_HALF = 7;
+function openGates(plan: CityPlan) {
+  for (const o of OPENINGS) {
+    const hit = (r: Rect) => r.x1 > o.x - (o.axis === "x" ? GATE_HALF : 7) && r.x0 < o.x + (o.axis === "x" ? GATE_HALF : 7) && r.z1 > o.z - (o.axis === "z" ? GATE_HALF : 7) && r.z0 < o.z + (o.axis === "z" ? GATE_HALF : 7);
+    const gone = plan.buildings.filter((b) => b.chunk >= 25 && hit(b));
+    plan.buildings = plan.buildings.filter((b) => !gone.includes(b));
+    plan.boxes = plan.boxes.filter((b) => !gone.some((g) => g.x0 === b.x0 && g.x1 === b.x1 && g.z0 === b.z0 && g.z1 === b.z1));
+    plan.circles = plan.circles.filter((c) => !(Math.abs(c.x - o.x) < (o.axis === "x" ? GATE_HALF : 9) && Math.abs(c.z - o.z) < (o.axis === "z" ? GATE_HALF : 9)));
+    plan.decor = plan.decor.filter((c) => !(Math.abs(c.x - o.x) < (o.axis === "x" ? GATE_HALF : 9) && Math.abs(c.z - o.z) < (o.axis === "z" ? GATE_HALF : 9)));
+    const lo = Math.min(...gone.map((g) => (o.axis === "x" ? g.x0 : g.z0))), hi = Math.max(...gone.map((g) => (o.axis === "x" ? g.x1 : g.z1))), c = o.axis === "x" ? o.x : o.z;
+    for (const [a, b] of [[lo, c - GATE_HALF], [c + GATE_HALF, hi]] as const) {
+      if (!(b - a > 0.2)) continue;
+      const box: BoxCollider = o.axis === "x" ? { x0: a, x1: b, z0: o.z - 1.6, z1: o.z + 1.6, y0: -2, y1: 7 } : { x0: o.x - 1.6, x1: o.x + 1.6, z0: a, z1: b, y0: -2, y1: 7 };
+      plan.boxes.push(box);
+      plan.walls.push(box);
+    }
+  }
 }
 
 function flyover(plan: CityPlan) {

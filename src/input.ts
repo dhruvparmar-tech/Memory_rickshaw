@@ -10,6 +10,7 @@ export interface Actions {
   /** Someone drives with a keyboard, so the buttons for thumbs can go. */
   keys(): void;
   camera(): void;
+  map(): void;
   /** Enter on the title or pause screen. */
   enter(): void;
 }
@@ -80,6 +81,7 @@ export class Input {
     if (e.code === "KeyH") this.act.horn();
     if (e.code === "KeyR") this.act.recover();
     if (e.code === "KeyC") this.act.camera();
+    if (e.code === "KeyN") this.act.map();
   }
 
   private steering() {

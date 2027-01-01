@@ -103,14 +103,16 @@ describe("driving", () => {
   });
 
   it("can steer free after driving straight into a wall", () => {
-    for (const steer of [1, -1]) {
+    // Into the closed gate at the south end of one road, and into the houses at the end of two others.
+    for (const start of [-45, 45, 110]) for (const steer of [1, -1]) {
       const r = new Rickshaw(world);
-      r.place(-45, 180, 0);
-      drive(r, 4, go); // Into the houses at the south end of the road.
+      r.place(start, 180, 0);
+      drive(r, 4, go);
       expect(Math.abs(r.forward)).toBeLessThan(1);
-      const x = r.x;
+      const x = r.x, z = r.z;
       drive(r, 2.5, { steer, throttle: 1, drift: false });
-      expect(Math.abs(r.x - x)).toBeGreaterThan(5);
+      // Full lock is a circle, so sideways distance alone may come back to nothing.
+      expect(Math.hypot(r.x - x, r.z - z)).toBeGreaterThan(5);
     }
   });
 

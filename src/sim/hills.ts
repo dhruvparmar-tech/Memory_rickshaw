@@ -1,4 +1,6 @@
 /** Height of the hills around the city. The sky roads use it too, to stay clear of them. */
+/** The real ground, once the land outside the city is known. Towers of the sky roads stand on it. */
+export const earth = { height: (x: number, z: number): number => hillHeight(x, z) };
 export function hillHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
   const east = x > 150 ? Math.min(1, (x - 150) / 120) : 0;

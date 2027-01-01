@@ -24,9 +24,13 @@ import { Stage } from "./render/stage";
 import { surface, U, WORLD } from "./render/surfaces";
 import { softDot } from "./render/textures";
 import { HORNS, load, PAINTS, store, wipe, type HornId, type Save } from "./save";
-import { CHOWK, createPlan, SPAWN } from "./sim/plan";
+import { CHOWK, createPlan, OPENINGS, SPAWN } from "./sim/plan";
 import { CASES } from "./sim/police";
 import { COMPANY, KINDS, type Job } from "./sim/taxi";
+import { Cruise, CRUISER } from "./sim/cruise";
+import { earth } from "./sim/hills";
+import { barrierAt, districtAt, DISTRICTS, inTown, Land, RAIL, trainAt } from "./sim/land";
+import { Country } from "./render/country";
 import { CITY_COIN, cityCoins } from "./sim/coins";
 import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, type CupId, type PartId, type RaceEvent } from "./sim/race";
 import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules } from "./sim/rickshaw";
@@ -46,7 +50,7 @@ import { GULAL, powder } from "./render/worlds";
 import { Geo, rgb, S } from "./render/geo";
 import { clock2, Hud, type Dot, type Shelf } from "./ui/hud";
 
-type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings";
+type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas";
 const IDLE: SkyInput = { steer: 0, throttle: 0, drift: false, nitro: false };
 const RULES: Record<MemoryWorld, Rules> = {
   1: STREET,
@@ -75,7 +79,8 @@ const LEVELS: readonly [Quality, number][] = [["high", 1], ["high", 0.8], ["medi
 
 export class Game {
   readonly plan = createPlan();
-  readonly world = new World(this.plan);
+  readonly land = new Land();
+  readonly world = new World(this.plan, this.land);
   readonly player = new Rickshaw(this.world);
   readonly traffic: Traffic;
   readonly stage: Stage;
@@ -91,7 +96,11 @@ export class Game {
   private readonly skids = new Skids();
   private readonly raceView: RaceView;
   private race: Race | null = null;
-  private readonly hud = new Hud(this.plan);
+  private readonly hud = new Hud(this.plan, this.land);
+  private readonly cruise: Cruise;
+  private readonly country: Country;
+  private railTime = 0;
+  private place = "";
   private readonly sound = new Sound();
   private readonly input: Input;
   private readonly small = portal.isPhone();
@@ -176,10 +185,13 @@ export class Game {
       tally: (r) => this.skyTally(r),
     }, dot, this.small, art);
     this.raceGhost = new GhostView(art, this.small, { id: "", ...RIVALS[0]! });
+    earth.height = (x, z) => this.land.height(x, z);
+    this.cruise = new Cruise(this.land, this.small ? 10 : 22);
+    this.country = new Country(this.land, this.plan, this.cruise, this.small);
     this.parcel = new Mesh(parcels().build(), surface({ low: this.small, keep: true }));
     this.parcel.visible = false;
     this.model.seat.add(this.parcel);
-    this.jobs = new CityJobs(this.world, this.player, this.hud, this.sound, this.chase, () => this.rides.stops, {
+    this.jobs = new CityJobs(this.world, this.player, this.hud, this.sound, this.chase, () => [...this.rides.stops, ...this.land.stops(this.save.taxi.level)], {
       save: () => this.save, earn: (m, x) => this.earn(m, x), remark: (c) => this.remark(c), seat: (j) => this.seat(j), mood: () => this.passenger?.mood ?? 75,
       report: (r, next, again, list) => {
         this.ending = { next, again, list };
@@ -195,7 +207,7 @@ export class Game {
     this.cityCoins = new InstancedMesh(coinShape().build(), surface({ low: this.small, keep: true }), this.spots.length);
     this.cityCoins.frustumCulled = false;
     this.cityCoins.castShadow = true;
-    loose.add(this.jobs.patrol.group, this.raceGhost.root, this.workshop, this.cityCoins);
+    loose.add(this.country.group, this.jobs.patrol.group, this.raceGhost.root, this.workshop, this.cityCoins);
     this.stage.add(this.movers.group, this.memories.group, this.markers.group, this.souvenirs.group, this.raceView.group, loose);
     this.rides = new Rides(this.plan, this.save);
     this.keepsakes();
@@ -204,18 +216,19 @@ export class Game {
     this.input = new Input(this.hud, {
       horn: () => this.horn(),
       recover: () => this.recover(),
-      pause: () => (["garage", "race", "sky", "board", "settings"].includes(this.mode) ? this.back() : this.togglePause()),
+      pause: () => (["garage", "race", "sky", "board", "settings", "atlas"].includes(this.mode) ? this.back() : this.togglePause()),
       mute: () => {
         this.hud.say(this.sound.toggle() ? "Sound off" : "Sound on", 1.5);
         if (this.mode === "settings") this.rows();
       },
       camera: () => this.camera(),
+      map: () => this.openMap(),
       touch: () => this.hud.touch(),
       keys: () => this.hud.isTouch && this.hud.touch(false),
       enter: () => {
         if (this.mode === "title") this.play();
         else if (this.mode === "pause") this.togglePause();
-        else if (["garage", "race", "sky", "board", "settings"].includes(this.mode)) this.back();
+        else if (["garage", "race", "sky", "board", "settings", "atlas"].includes(this.mode)) this.back();
         else if (this.mode === "skyend") this.skyNext();
         else if (this.mode === "result") this.driveOn();
         else if (this.mode === "podium") this.again();
@@ -273,12 +286,14 @@ export class Game {
     on("open-giant-1", () => this.openSky("giant"));
     on("open-derby-1", () => this.openSky("derby"));
     on("open-chase-1", () => this.openChase());
+    on("open-map", () => this.openMap());
+    on("map", () => this.openMap());
     on("quit-job", () => {
       this.jobs.stop();
       this.sound.music.play("today");
       this.togglePause();
     });
-    for (const id of ["g-ok", "race-ok", "sky-ok", "board-ok", "settings-ok"]) on(id, () => this.back());
+    for (const id of ["g-ok", "race-ok", "sky-ok", "board-ok", "settings-ok", "atlas-ok"]) on(id, () => this.back());
     on("cam", () => this.camera());
     on("p-camera", () => this.camera());
     on("to-title", () => this.toTitle());
@@ -651,6 +666,69 @@ export class Game {
   }
 
   /* -------------------------------------------------------------- sky stunt */
+
+  /* ------------------------------------------------------------- open world */
+
+  private openMap() {
+    if (this.sky.run || this.race || (this.mode !== "play" && this.mode !== "pause")) return;
+    const p = this.player, busy = this.jobs.busy || this.rides.state !== "free" || this.jobs.police.level > 0;
+    this.hud.atlas(this.save, p, this.dots(), (id) => {
+      const d = DISTRICTS.find((q) => q.id === id)!;
+      if (busy) return this.sound.crash(3);
+      p.place(...d.at);
+      this.savePose();
+      this.chase.snap(p);
+      this.back();
+      this.hud.banner(d.name);
+    });
+    this.behind = "pause";
+    this.menu("atlas");
+  }
+  /** Gates, trains, country traffic and the places you find. */
+  private outdoors() {
+    const p = this.player, story = !!this.rides.ride?.story, want = !!this.race || story || this.stage.world !== WORLD.today;
+    // Never close a gate while somebody stands in it.
+    if (this.world.closed !== want && (!want || inTown(p.x, p.z) && OPENINGS.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > 12))) this.world.shut(want);
+    this.railTime += STEP;
+    this.cruise.step(STEP, p, barrierAt(this.railTime));
+    if (this.race || inTown(p.x, p.z)) {
+      if (!this.race) this.find();
+      return;
+    }
+    for (const c of this.cruise.list) {
+      if (Math.abs(c.x - p.x) > 9 || Math.abs(c.z - p.z) > 9 || Math.abs(c.y - p.y) > 3) continue;
+      const s = Math.sin(c.heading), q = Math.cos(c.heading), spec = CRUISER[c.kind], reach = Math.max(0, spec.length / 2 - spec.radius);
+      for (const b of Rickshaw.circles(p.x, p.z, p.heading)) {
+        const along = clamp((b.x - c.x) * s + (b.z - c.z) * q, -reach, reach), dx = b.x - c.x - s * along, dz = b.z - c.z - q * along, d = Math.hypot(dx, dz) || 0.01, depth = b.r + spec.radius - d;
+        if (depth <= 0 && depth > -0.8 && Math.hypot(p.vx - s * c.speed, p.vz - q * c.speed) > 14 && this.book.near(c)) this.add("near", 1);
+        if (depth <= 0) continue;
+        this.book.touched(c);
+        const force = p.shove(dx / d, dz / d, depth, s * c.speed, q * c.speed, 0.35);
+        if (force > 0.6) c.speed *= 0.4;
+        if (force > 2.5) this.hit(force, b.x - (dx / d) * b.r, b.z - (dz / d) * b.r);
+      }
+    }
+    const front = trainAt(this.railTime);
+    if (front !== null && p.x < front + 1.5 && p.x > front - RAIL.length && Math.abs(p.z - RAIL.z) < 2.9) {
+      // The train does not stop, but it is polite: it only pushes you off the rails.
+      const side = Math.sign(p.z - RAIL.z) || 1, force = p.shove(0, side, 2.9 - Math.abs(p.z - RAIL.z), 0, side * 9, 0.6);
+      if (force > 1) {
+        this.hit(14, p.x, p.z);
+        this.sound.boom(4);
+      }
+    }
+    this.find();
+  }
+  private find() {
+    const d = districtAt(this.player.x, this.player.z);
+    if (!d || d.id === this.place) return;
+    this.place = d.id;
+    if (this.save.places.includes(d.id)) return;
+    this.save.places.push(d.id);
+    this.hud.chapter("New place", d.name);
+    this.sound.flower();
+    this.earn(25, 40);
+  }
 
   /* ------------------------------------------------------- police and taxi */
 
@@ -1333,7 +1411,7 @@ export class Game {
   /** Move the game forward by `dt` seconds and draw it. */
   advance(dt: number, forced?: SkyInput) {
     this.time += dt;
-    if (this.mode !== "pause" && this.mode !== "wait" && !(this.behind !== "title" && (this.mode === "settings" || this.mode === "board"))) {
+    if (this.mode !== "pause" && this.mode !== "wait" && !(this.behind !== "title" && (this.mode === "settings" || this.mode === "board" || this.mode === "atlas"))) {
       for (const l of [...this.later]) {
         if ((l.t -= dt) > 0) continue;
         this.later.splice(this.later.indexOf(l), 1);
@@ -1370,6 +1448,7 @@ export class Game {
       }
       p.step(input);
       this.bumpInto();
+      this.outdoors();
       this.react(p.events);
       p.events.length = 0;
       this.stunts();
@@ -1677,7 +1756,7 @@ export class Game {
   private draw(dt: number, k: number) {
     const p = this.player, o = this.prev;
     const pose = { x: o.x + (p.x - o.x) * k, y: o.y + (p.y - o.y) * k, z: o.z + (p.z - o.z) * k, heading: wrap(o.heading + wrap(p.heading - o.heading) * k) };
-    const m = this.model, cam = this.chase.camera, still = this.mode === "pause" || this.mode === "wait" || this.mode === "settings" || this.mode === "board";
+    const m = this.model, cam = this.chase.camera, still = this.mode === "pause" || this.mode === "wait" || this.mode === "settings" || this.mode === "board" || this.mode === "atlas";
     if (this.mode === "garage") return this.showroom(dt);
     if (this.sky.run) return this.drawSky(dt, k, still);
     m.root.position.set(pose.x, pose.y, pose.z);
@@ -1696,6 +1775,7 @@ export class Game {
       this.moveGuest(dt, pose);
       this.markers.update(dt, this.rides, { ...pose, speed }, !this.race && !this.jobs.busy && (this.mode === "play" || this.mode === "result"), this.mode === "play" && this.race?.me.time == null && this.jobs.caseNo === null, cam.position, this.race ? this.race.track.at(this.race.me.total + 24) : this.jobs.aim);
       this.jobs.draw(dt, k);
+      this.country.update(this.railTime, cam.position, this.world.closed, false);
       this.siren = this.mode === "play" ? this.jobs.siren : 0;
       if (this.race) {
         this.raceView.update(dt, k, this.race, this.stage.mood.night, cam.position);
@@ -1769,6 +1849,9 @@ export class Game {
       this.memories.update(this.stage.world, this.stage.from, this.stage.depth, dt, { x: 0, z: 0, heading: 0, speed: 0 });
       this.souvenirs.update(this.time, this.stage.world);
       this.stage.update(dt, r.p[0], r.p[2]);
+      this.railTime += dt;
+      this.cruise.step(Math.min(dt, 0.05), { x: 9999, z: 9999 }, barrierAt(this.railTime));
+      this.country.update(this.railTime, cam.position, false, true);
     }
     if (this.mode === "play") {
       const next = run.next, dots: Dot[] = next ? [{ x: next.p[0], z: next.p[2], color: "#2fe0c4", big: true }] : run.free ? sky.dots() : [];

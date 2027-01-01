@@ -1,5 +1,6 @@
 /** Answers two questions for anything that moves: "how high is the ground here?" and "am I inside a wall?" */
-import { BLOCK_HEIGHT, LAKE_X, SIDEWALK, type Block, type BoxCollider, type CircleCollider, type CityPlan, type GroundKind } from "./plan";
+import { inTown, LAND, type Land } from "./land";
+import { BLOCK_HEIGHT, GATE_HALF, LAKE_X, OPENINGS, SIDEWALK, type Block, type BoxCollider, type CircleCollider, type CityPlan, type GroundKind } from "./plan";
 
 const CELL = 12;
 const key = (cx: number, cz: number) => (cx + 512) * 1024 + (cz + 512);
@@ -17,6 +18,14 @@ export class World {
   private readonly boxGrid = new Map<number, BoxCollider[]>();
   private readonly circleGrid = new Map<number, CircleCollider[]>();
 
+  /** The three gates: closed when there is no country outside, in races, and while a memory fills the city. */
+  private bars: BoxCollider[] = [];
+  shut(on: boolean) {
+    this.bars = on || !this.land ? OPENINGS.map((o) => (o.axis === "x" ? { x0: o.x - GATE_HALF, x1: o.x + GATE_HALF, z0: o.z - 0.7, z1: o.z + 0.7, y0: -2, y1: 4 } : { x0: o.x - 0.7, x1: o.x + 0.7, z0: o.z - GATE_HALF, z1: o.z + GATE_HALF, y0: -2, y1: 4 })) : [];
+  }
+  get closed() {
+    return this.bars.length > 0;
+  }
   /** How wet the streets are, 0 to 1: everybody has less grip and longer brakes. */
   wet = 0;
   /** Things that only stand there sometimes, like toy blocks or a lighthouse. */
@@ -24,12 +33,14 @@ export class World {
   /** Barriers that close streets during a race. */
   fences: BoxCollider[] = [];
 
-  constructor(readonly plan: CityPlan) {
-    for (const b of plan.boxes) {
+  /** `land`: the country outside the gates. Without it the world ends at the last houses. */
+  constructor(readonly plan: CityPlan, readonly land: Land | null = null) {
+    this.shut(!land);
+    for (const b of land ? [...plan.boxes, ...land.boxes] : plan.boxes) {
       for (let cx = Math.floor((b.x0 - 2) / CELL); cx <= Math.floor((b.x1 + 2) / CELL); cx++)
         for (let cz = Math.floor((b.z0 - 2) / CELL); cz <= Math.floor((b.z1 + 2) / CELL); cz++) push(this.boxGrid, key(cx, cz), b);
     }
-    for (const c of plan.circles) {
+    for (const c of land ? [...plan.circles, ...land.circles] : plan.circles) {
       const m = c.r + 2;
       for (let cx = Math.floor((c.x - m) / CELL); cx <= Math.floor((c.x + m) / CELL); cx++)
         for (let cz = Math.floor((c.z - m) / CELL); cz <= Math.floor((c.z + m) / CELL); cz++) push(this.circleGrid, key(cx, cz), c);
@@ -43,6 +54,7 @@ export class World {
 
   /** Highest surface the wheels can reach from height y. */
   groundHeight(x: number, z: number, y: number): number {
+    if (this.land && !inTown(x, z)) return z > -214 && z < 219 && x >= 209 ? this.shore(x, z) : this.land.ground(x, z, y);
     const reach = y + 0.9;
     let h = x > LAKE_X ? -99 : this.blockAt(x, z) ? BLOCK_HEIGHT : 0;
     for (const s of this.plan.surfaces) {
@@ -58,7 +70,14 @@ export class World {
     return h;
   }
 
+  /** The steps down to the water, in front of the city. */
+  private shore(x: number, z: number): number {
+    const s = this.plan.surfaces.find((q) => x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1);
+    return s ? s.h0 + ((s.h1 - s.h0) * (x - s.x0)) / (s.x1 - s.x0) : -99;
+  }
+
   groundKind(x: number, z: number, y: number): GroundKind {
+    if (this.land && !inTown(x, z) && x < 209) return this.land.kind(x, z);
     for (const s of this.plan.surfaces) {
       if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
       const t = s.axis === "x" ? (x - s.x0) / (s.x1 - s.x0) : (z - s.z0) / (s.z1 - s.z0);
@@ -83,7 +102,7 @@ export class World {
     out.nz = 0;
     for (let pass = 0; pass < 2; pass++) {
       const k = key(Math.floor(out.x / CELL), Math.floor(out.z / CELL));
-      for (const b of this.fences.length ? [...(this.boxGrid.get(k) ?? []), ...this.fences] : (this.boxGrid.get(k) ?? [])) {
+      for (const b of this.fences.length || this.bars.length ? [...(this.boxGrid.get(k) ?? []), ...this.fences, ...this.bars] : (this.boxGrid.get(k) ?? [])) {
         if (y >= b.y1 - 0.05 || y + 1.9 <= b.y0) continue;
         const px = Math.max(b.x0, Math.min(out.x, b.x1));
         const pz = Math.max(b.z0, Math.min(out.z, b.z1));
@@ -116,6 +135,14 @@ export class World {
         if (d > 1e-5) apply(out, dx / d, dz / d, r + c.r - d);
         else apply(out, 1, 0, r + c.r);
       }
+    }
+    if (this.land && !inTown(out.x, out.z)) {
+      // Hills that are too steep push you back, and so does the edge of the map.
+      const s = this.land.steep(out.x, out.z);
+      if (s) apply(out, s.nx, s.nz, Math.min(0.5, 0.06 + s.k * 0.5));
+      if (out.x < LAND.x0 + 24) apply(out, 1, 0, LAND.x0 + 24 - out.x);
+      if (out.z < LAND.z0 + 24) apply(out, 0, 1, LAND.z0 + 24 - out.z);
+      if (out.z > LAND.z1 - 24) apply(out, 0, -1, out.z - LAND.z1 + 24);
     }
     const n = Math.hypot(out.nx, out.nz);
     if (n > 1e-6) {

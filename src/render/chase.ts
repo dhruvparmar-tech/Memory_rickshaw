@@ -4,6 +4,7 @@ import { wrap, type Rickshaw } from "../sim/rickshaw";
 import type { Rig } from "../sim/sky/rig";
 import type { SkyWorld } from "../sim/sky/track";
 import { add, cross, flat, sub, unit, type V3 } from "../sim/sky/vec";
+import { inTown } from "../sim/land";
 import type { World } from "../sim/world";
 
 const HALF_TURN = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
@@ -199,10 +200,12 @@ export class Chase {
     // Come closer at once when a wall is in the way, ease back out afterwards.
     this.reach = reach < this.reach ? this.reach + (reach - this.reach) * (1 - Math.exp(-22 * dt)) : this.reach + (reach - this.reach) * (1 - Math.exp(-3 * dt));
     const r = this.reach;
+    // On a hillside the land behind us may be higher than the camera.
+    const land = this.world.land, px = p.x + (cx - p.x) * r, pz = p.z + (cz - p.z) * r, lift = land && !inTown(px, pz) ? Math.max(0, land.height(px, pz) + 1.3 - cy) : 0;
     this.shake *= Math.exp(-7 * dt);
     const j = () => (Math.random() - 0.5) * this.shake;
     this.filming = false;
-    this.camera.position.set(p.x + (cx - p.x) * r + j(), cy + (1 - r) * 0.9 + j(), p.z + (cz - p.z) * r + j());
+    this.camera.position.set(p.x + (cx - p.x) * r + j(), cy + lift + (1 - r) * 0.9 + j(), p.z + (cz - p.z) * r + j());
     this.look.set(p.x + sin * 4.2, this.y + 1.25, p.z + cos * 4.2);
     this.camera.lookAt(this.look);
 

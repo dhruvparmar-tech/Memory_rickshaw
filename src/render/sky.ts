@@ -200,7 +200,8 @@ export class Backdrop {
       rows.push(Array.from({ length: seg + 1 }, (_, k): P3 => {
         const a = (k / seg) * Math.PI * 2;
         const x = Math.cos(a) * r, z = Math.sin(a) * r;
-        return [x, hillHeight(x, z) - (x > 206 && r < 620 ? 6 : 0.12), z];
+        // The west, north and south are drawn by country.ts; only the far shore of the lake is left here.
+        return [x, x < 326 ? -70 : hillHeight(x, z) - (r < 620 ? 6 : 0.12), z];
       }));
     }
     const dry = rgb("#a98d57"), green = rgb("#6f8a45"), rock = rgb("#8f7763");
@@ -285,7 +286,7 @@ export function chhatri(g: Geo, x: number, y: number, z: number, r: number, ston
 
 function fort(g: Geo) {
   const stone = rgb("#d99f62"), pale = rgb("#efc78e");
-  for (const [cx, cz, turn, k] of [[-395, -96, 0.3, 1], [-60, 420, 1.7, 0.8]] as const) {
+  for (const [cx, cz, turn, k] of [[-420, -500, 0.3, 1], [-300, 560, 1.7, 0.8]] as const) {
     const y = hillHeight(cx, cz) - 4;
     g.in(cx, y, cz, turn, () => {
       g.s = S.stone;

@@ -1,5 +1,6 @@
 /** How the rickshaw drives: quick, a bit wobbly, and happy to slide. Fixed 1/60 s steps. */
 import { SPAWN, WATER_LEVEL, type GroundKind } from "./plan";
+import { inTown } from "./land";
 import { SEA_LEVEL, seaWave } from "./sea";
 import type { Hit, World } from "./world";
 
@@ -309,7 +310,15 @@ export class Rickshaw {
 
   private rememberSafePlace(dt: number) {
     this.safeTimer += dt;
-    if (this.safeTimer < 1 || !this.grounded || this.y > 0.2 || this.y < -0.01) return;
+    if (this.safeTimer < 1 || !this.grounded) return;
+    if (this.world.land && !inTown(this.x, this.z)) {
+      // Outside the city every road is a good place to come back to.
+      if (!this.world.land.road(this.x, this.z)) return;
+      this.safeTimer = 0;
+      this.safe = { x: this.x, z: this.z, heading: this.heading };
+      return;
+    }
+    if (this.y > 0.2 || this.y < -0.01) return;
     if (this.world.blockAt(this.x, this.z) || this.x > 196) return;
     this.safeTimer = 0;
     this.safe = { x: this.x, z: this.z, heading: this.heading };

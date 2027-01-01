@@ -77,6 +77,7 @@ export const BADGES: readonly Badge[] = [
   { id: "wanted", name: "Most Wanted", text: "Solve all five police cases by running", money: 300, xp: 300, won: (s) => Object.keys(s.chase.best).length >= 5 },
   { id: "delivery", name: "Perfect Delivery", text: "Finish a taxi job with three stars", money: 60, xp: 80, won: (s) => s.taxi.perfect >= 1 },
   { id: "company", name: "Memory Cabs", text: "Build the biggest taxi company", money: 500, xp: 400, won: (s) => s.taxi.level >= 6 },
+  { id: "traveller", name: "Bharat Darshan", text: "Visit all twelve districts", money: 250, xp: 300, won: (s) => s.places.length >= 12 },
   { id: "flowers", name: "Flower Seller", text: "Find 10 golden marigolds", money: 200, xp: 200, won: (s) => s.sky.flowers.length >= 10 },
   { id: "cups", name: "Cup Collector", text: "Win all three racing cups", money: 300, xp: 300, won: (s) => CUPS.every((c) => s.cups[c.id] === 1) },
   { id: "stories", name: "Keeper of Memories", text: "Help all ten passengers", money: 300, xp: 300, won: (s) => STORY_ORDER.every((id) => s.done.includes(id)) },
