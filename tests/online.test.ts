@@ -7,13 +7,16 @@ import { levelOf } from "../src/sim/sky/levels";
 import { PLAIN } from "../src/sim/sky/rig";
 import { robot, SkyRun } from "../src/sim/sky/run";
 
+/** Every clock here runs three times as fast, the server's and the clients', so a whole race fits into a few seconds. The sockets are real. */
+const FAST = 3, born = Date.now(), clock = () => performance.now() * FAST, zero = clock();
+Date.now = () => born + clock() - zero;
 const PORT = 18787, URL = `ws://127.0.0.1:${PORT}`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(f: () => unknown, ms = 4000) {
-  for (const end = Date.now() + ms; !f(); await wait(8)) if (Date.now() > end) throw new Error(`waited too long for ${f}`);
+  for (const end = performance.now() + ms; !(await f()); await wait(8)) if (performance.now() > end) throw new Error(`waited too long for ${f}`);
 }
 function client(name: string) {
-  const events: NetEvent[] = [], net = new Net(URL, { name, paint: "classic", vehicle: "classic" }, (e) => events.push(e));
+  const events: NetEvent[] = [], net = new Net(URL, { name, paint: "classic", vehicle: "classic" }, (e) => events.push(e), clock);
   return {
     net, events, open: (first: ToServer) => net.open({ name, paint: "classic", vehicle: "classic" }, first),
     find: <T extends NetEvent["type"]>(t: T) => events.filter((e): e is Extract<NetEvent, { type: T }> => e.type === t).at(-1),
@@ -89,12 +92,12 @@ describe("the real server", () => {
     const start = a.find("start")!;
     expect(b.find("start")!.at).toBe(start.at);
     // Both clocks agree with the server's.
-    expect(Math.abs(a.net.now - b.net.now)).toBeLessThan(40);
+    expect(Math.abs(a.net.now - b.net.now)).toBeLessThan(40 * FAST);
     const far = new Map<Client, number>([[a, 0], [b, 0]]), line = b.net as unknown as { ws: WebSocket | null };
-    let broken = false, last = Date.now();
+    let broken = false, last = clock();
     while (!(a.find("end") && b.find("end"))) {
-      const dt = (Date.now() - last) / 1000;
-      last = Date.now();
+      const dt = (clock() - last) / 1000;
+      last = clock();
       for (const [q, pace] of [[a, 1.5], [b, 1.35]] as const) {
         if (a.net.now > start.at && q.net.state === "on") far.set(q, Math.min(poses.length - 1, far.get(q)! + pace * 60 * dt));
         const i = Math.floor(far.get(q)!);
@@ -111,7 +114,7 @@ describe("the real server", () => {
         far.set(b, gates[(b.events[fix] as Extract<NetEvent, { type: "fix" }>).done]!);
         b.events.splice(0, fix + 1);
       }
-      await wait(10);
+      await wait(5);
     }
     expect(broken).toBe(true);
     const list = a.find("end")!.list;
