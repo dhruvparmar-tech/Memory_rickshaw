@@ -7,7 +7,7 @@ import { Rickshaw, STEP, STREET } from "../src/sim/rickshaw";
 import { cityCoins } from "../src/sim/coins";
 import { ALL_LEVELS } from "../src/sim/sky/levels";
 import { World } from "../src/sim/world";
-import { raceTune, SHELVES, skyTune, VEHICLES } from "../src/vehicles";
+import { raceTune, SHELVES, skyTune, toughness, VEHICLES } from "../src/vehicles";
 
 const KEY = "memory-rickshaw:save";
 let disk: Map<string, string>;
@@ -87,6 +87,8 @@ describe("progress", () => {
     s.sky.squares = ["a", "b", "c", "d"];
     s.sky.flowers = Array.from({ length: 10 }, (_, i) => `x:${i}`);
     s.cups = { chowk: 1, lake: 1, memory: 1 };
+    s.chase = { best: { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 }, escapes: 3 };
+    s.taxi = { level: 6, jobs: 9, earned: 9, perfect: 1 };
     s.done = ["dadi", "captain", "chintu", "gulabo", "pemba", "zoya", "devaki", "rosie", "meera", "baba"];
     settle(s);
     expect(s.badges.sort()).toEqual(BADGES.map((b) => b.id).sort());
@@ -104,12 +106,12 @@ describe("progress", () => {
   });
 });
 
-const stock = { engine: 0, gears: 0, tyres: 0, brakes: 0, springs: 0, nitro: 0 };
+const stock = { engine: 0, gears: 0, tyres: 0, brakes: 0, springs: 0, nitro: 0, body: 0 };
 describe("garage", () => {
   it("every part changes something, in races or in the sky", () => {
     for (const p of PARTS) {
       const w = { ...stock, [p.id]: PART_LEVELS };
-      expect(JSON.stringify([raceTune("classic", w), skyTune("classic", w)]), p.id).not.toBe(JSON.stringify([raceTune("classic", stock), skyTune("classic", stock)]));
+      expect(JSON.stringify([raceTune("classic", w), skyTune("classic", w), toughness("classic", w)]), p.id).not.toBe(JSON.stringify([raceTune("classic", stock), skyTune("classic", stock), toughness("classic", stock)]));
     }
   });
   it("the classic without parts is exactly the ordinary rickshaw, and every vehicle is different", () => {

@@ -8,7 +8,10 @@ import { Rng } from "../src/sim/rng";
 import { Weather } from "../src/sim/weather";
 import { World } from "../src/sim/world";
 import { ALL_LEVELS, type SkyLevel } from "../src/sim/sky/levels";
+import { damage, DERBIES } from "../src/sim/sky/derby";
 import { GIANTS } from "../src/sim/sky/giant";
+import { Rides } from "../src/sim/rides";
+import { bill, COMPANY, KINDS, offers, Taxi, type Job } from "../src/sim/taxi";
 import { ROOFS } from "../src/sim/sky/roofs";
 import { PLAIN } from "../src/sim/sky/rig";
 import { robot, SkyRun } from "../src/sim/sky/run";
@@ -158,5 +161,79 @@ describe("passengers", () => {
       expect(a).toMatch(/^[ -~]+$/);
       expect(b).toMatch(/[ऀ-ॿ]/);
     }
+  });
+});
+
+describe("destruction derby", () => {
+  it.each(DERBIES.map((l) => [l.name, l] as const))("%s: rounds end, somebody wins, and health only goes down", (_, l) => {
+    const places: number[] = [];
+    for (const seed of [1, 2, 3, 4]) {
+      const run = new SkyRun(l.draw(), { ...PLAIN }, false, { derby: l.derby, limit: l.limit, seed });
+      const before = run.derby!.all.map(() => 100);
+      let hits = 0;
+      for (let t = 0; t < 130 && run.finished === null && !run.over; t += STEP) {
+        run.step(robot(run));
+        for (const e of run.events.splice(0)) if (e.type === "smack") hits++;
+        run.derby!.all.forEach((f, i) => {
+          expect(f.health).toBeLessThanOrEqual(before[i]!);
+          before[i] = f.health;
+          expect(Math.abs(f.rig.p[0])).toBeLessThan(60);
+          expect(f.rig.p[1]).toBeGreaterThan(299);
+        });
+      }
+      expect(run.finished !== null || run.over).toBe(true);
+      expect(hits).toBeGreaterThan(6);
+      places.push(run.place);
+    }
+    expect(Math.min(...places)).toBeLessThanOrEqual(l.derby!);
+  });
+  it("a hit in the side hurts more than one on the nose", () => {
+    const rig = visit(ROOFS[0]!).rig;
+    rig.place({ p: [0, 0, 0], t: [0, 0, 1], n: [0, 1, 0] });
+    expect(damage(20, rig, [1, 0, 0])).toBeGreaterThan(damage(20, rig, [0, 0, 1]) * 2);
+    expect(damage(3, rig, [1, 0, 0])).toBe(0);
+  });
+});
+describe("taxi company", () => {
+  const plan = createPlan(), stops = new Rides(plan, { done: [], fares: 0 }, 1).stops;
+  it("a bigger company gets more kinds of work, and better paid", () => {
+    const kinds = (level: number) => new Set(Array.from({ length: 60 }, (_, i) => offers(stops, level, { x: 0, z: 0 }, new Rng(i + 1))).flat().map((j) => j.kind));
+    expect([...kinds(1)].sort()).toEqual(["package", "ride"]);
+    expect(kinds(COMPANY.length).size).toBe(Object.keys(KINDS).length);
+    for (let i = 1; i < COMPANY.length; i++) expect(COMPANY[i]!.cost).toBeGreaterThan(COMPANY[i - 1]!.cost);
+    for (const j of offers(stops, 6, { x: 0, z: 0 }, new Rng(4))) {
+      expect(j.pay).toBeGreaterThan(15);
+      expect(j.stops.length).toBe(KINDS[j.kind].legs + 1);
+    }
+  });
+  it("a job is done stop by stop; late or broken goods are not paid", () => {
+    const go = (j: Job, speed: number, bump = 0) => {
+      const t = new Taxi(j), p = { x: 0, z: 0, speed: 0 };
+      for (let k = 0; k < bump; k++) t.bump(9);
+      for (let s = 0; s < 600 && !t.over; s += 0.1) {
+        const q = t.target, d = Math.hypot(q.x - p.x, q.z - p.z), m = Math.min(d, speed * 0.1);
+        if (d > 1) {
+          p.x += ((q.x - p.x) / d) * m;
+          p.z += ((q.z - p.z) / d) * m;
+          p.speed = speed;
+        } else p.speed = 0;
+        t.step(0.1, p);
+        if (t.at === 1 && bump) while (bump-- > 0) t.bump(9);
+      }
+      return t.events.map((e) => e.type);
+    };
+    const find = (kind: string) => Array.from({ length: 60 }, (_, i) => offers(stops, 6, { x: 0, z: 0 }, new Rng(i + 1))).flat().find((j) => j.kind === kind)!;
+    expect(go(find("stops"), 15)).toEqual(["stop", "stop", "stop", "stop", "done"]);
+    expect(go(find("medicine"), 3)).toContain("late");
+    expect(go(find("medicine"), 19)).toContain("done");
+    expect(go(find("safe"), 15, 5)).toContain("broken");
+  });
+  it("quick, gentle and friendly is worth more", () => {
+    const j = offers(stops, 1, { x: 0, z: 0 }, new Rng(2)).find((q) => q.kind === "ride")!;
+    const good = bill(j, 20, 95, 0), bad = bill(j, 300, 10, 9);
+    expect(good.total).toBeGreaterThan(j.pay);
+    expect(bad.total).toBeLessThan(j.pay);
+    expect(bad.total).toBeGreaterThan(0);
+    expect(good.stars).toBe(3);
   });
 });

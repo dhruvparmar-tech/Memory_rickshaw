@@ -9,6 +9,7 @@ import type { Smoke } from "../movers";
 import { surface, U } from "../surfaces";
 import { basis, buildRoads, LOOKS } from "./road";
 import { buildScape } from "./scape";
+import { stadium } from "./stadium";
 
 export type SkyLook = keyof typeof LOOKS;
 const NEON: Record<SkyLook, [string, number, string]> = { day: ["#ffd23f", 0.12, "#ff7a1c"], gold: ["#ffb52e", 0.25, "#ff6a1c"], dusk: ["#ff4fa0", 1.3, "#ffb52e"], night: ["#1fd0ff", 2.6, "#ff3fb0"] };
@@ -122,6 +123,11 @@ export class SkyView {
     this.loot(run, kept, prefix);
     for (const m of run.layout.moving) this.obstacle(m, light);
     this.toyBox(run);
+    if (run.derby) {
+      const m = new Mesh(stadium(run.layout.ribbons[0]!, light, this.low).build(), this.bright);
+      m.frustumCulled = false;
+      this.set.add(m);
+    }
     if (run.free) for (const t of PARK_TASKS) {
       const veil = curtain("#ff5fa0"), g = new Group(), ring = new Geo();
       ring.s = glow(0.3);

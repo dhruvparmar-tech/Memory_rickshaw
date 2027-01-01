@@ -42,6 +42,8 @@ export function skyTune(id: VehicleId, w: Workshop): SkyTune {
     spring: Math.min(1, v.spring + w.springs * 0.14), nitro: v.nitro * tankSize(w), air: PLAIN.air * v.air,
   };
 }
+/** How much of every hit the body swallows, 0 to 1. */
+export const toughness = (id: VehicleId, w: Workshop) => w.body * 0.08 + (id === "monster" ? 0.15 : 0);
 export const tankSize = (w: Workshop) => 1 + w.nitro * 0.16;
 
 /* ----------------------------------------------------------------- dressing up */

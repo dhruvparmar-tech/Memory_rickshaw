@@ -168,6 +168,15 @@ export class RickshawModel {
     this.driver.mesh.visible = !on;
     this.cockpit.visible = this.hands.visible = on;
   }
+  /** Bent and crooked after a fight, 0 to 1. Only for the eye, and gone after the round. */
+  wreck(k: number) {
+    const s = this.shellSpot;
+    s.scale.set(1 + k * 0.05, 1 - k * 0.1, 1 - k * 0.07);
+    s.rotation.set(k * 0.05, k * 0.04, k * 0.1);
+    this.top.visible = k < 0.5;
+    this.tassels.forEach((t, i) => (t.visible = k < 0.35 + i * 0.3));
+    this.front.rotation.z = k * 0.16;
+  }
   get raised() {
     return KITS[this.kit].lift;
   }

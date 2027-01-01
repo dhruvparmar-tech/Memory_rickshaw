@@ -25,9 +25,9 @@ Work happens on the branch `world-expansion`; `main` is the live 2.0 version. Ev
 - [x] B. Rooftop racing with rivals, moving platforms and records
 - [x] C. Day and night cycle, weather that changes grip and sight
 - [x] D. Passenger reactions in Hindi and Hinglish
-- [ ] E. Police chase with five wanted levels
-- [ ] F. Taxi business: rides, deliveries, company level
-- [ ] G. Destruction derby
+- [x] E. Police chase with five wanted levels
+- [x] F. Taxi business: rides, deliveries, company level
+- [x] G. Destruction derby
 - [x] H. Giant rickshaw challenges
 - [ ] I. Open world: districts outside the city, world map
 - [ ] J. Online multiplayer (own server, two real clients)

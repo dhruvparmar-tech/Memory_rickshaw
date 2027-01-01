@@ -46,7 +46,7 @@ export const CUPS: readonly Cup[] = [
 
 /* ------------------------------------------------------------------ workshop */
 
-export type PartId = "engine" | "gears" | "tyres" | "brakes" | "springs" | "nitro";
+export type PartId = "engine" | "gears" | "tyres" | "brakes" | "springs" | "nitro" | "body";
 export const LEVELS = 5;
 /**
  * For races and the sky: rides always use the ordinary engine. Only the nitro tank helps everywhere. A ride pays about 50 to 90, so the cheapest part takes
@@ -59,9 +59,10 @@ export const PARTS: readonly { id: PartId; name: string; about: string; prices: 
   { id: "brakes", name: "Brakes", about: "Stops sooner", prices: [600, 1300, 2400, 4000, 6500] },
   { id: "springs", name: "Springs", about: "Softer landings, faster on dirt", prices: [700, 1400, 2600, 4400, 7000] },
   { id: "nitro", name: "Nitro tank", about: "Longer nitro, everywhere", prices: [900, 1800, 3200, 5400, 8500] },
+  { id: "body", name: "Steel body", about: "Takes more hits in the derby", prices: [650, 1350, 2500, 4200, 6800] },
 ];
 export type Workshop = Record<PartId, number>;
-export const STOCK: Workshop = { engine: 0, gears: 0, tyres: 0, brakes: 0, springs: 0, nitro: 0 };
+export const STOCK: Workshop = { engine: 0, gears: 0, tyres: 0, brakes: 0, springs: 0, nitro: 0, body: 0 };
 export const tuned = (w: Partial<Workshop>): Tune => ({ top: 1 + (w.engine ?? 0) * 0.036, power: 1 + (w.gears ?? 0) * 0.12, grip: 1 + (w.tyres ?? 0) * 0.1, brake: 1 + (w.brakes ?? 0) * 0.12, spring: (w.springs ?? 0) * 0.2 });
 
 /* --------------------------------------------------------------------- track */

@@ -3,6 +3,7 @@ import type { Save } from "./save";
 import { CUPS, type CupId } from "./sim/race";
 import { STORY_ORDER } from "./sim/rides";
 import { LEVELS as SKY_LEVELS, type SkyLevelId } from "./sim/sky/levels";
+import { DERBIES } from "./sim/sky/derby";
 import { GIANTS } from "./sim/sky/giant";
 import { ROOFS } from "./sim/sky/roofs";
 
@@ -26,7 +27,7 @@ export function gainXp(s: Save, xp: number): number | null {
 /* ------------------------------------------------------------ what you have done */
 
 /** Everything that is counted. Daily challenges look at today's numbers, achievements at all of them. */
-export type Count = "races" | "jumps" | "points" | "drift" | "coins" | "flips" | "perfect" | "rides" | "stunts" | "near";
+export type Count = "races" | "jumps" | "points" | "drift" | "coins" | "flips" | "perfect" | "rides" | "stunts" | "near" | "jobs" | "escapes";
 
 export interface DailyTask { id: string; text: string; count: Count; goal: number; money: number; xp: number }
 const POOL: readonly DailyTask[] = [
@@ -39,6 +40,8 @@ const POOL: readonly DailyTask[] = [
   { id: "perfect", text: "Land perfectly 6 times", count: "perfect", goal: 6, money: 60, xp: 60 },
   { id: "rides", text: "Drive 3 passengers", count: "rides", goal: 3, money: 60, xp: 60 },
   { id: "stunts", text: "Finish 2 stunt levels", count: "stunts", goal: 2, money: 80, xp: 80 },
+  { id: "jobs", text: "Finish 3 taxi jobs", count: "jobs", goal: 3, money: 70, xp: 70 },
+  { id: "escapes", text: "Escape from the police twice", count: "escapes", goal: 2, money: 80, xp: 80 },
   { id: "near", text: "Have 8 close calls", count: "near", goal: 8, money: 50, xp: 50 },
 ];
 /** The player's own calendar day. */
@@ -69,6 +72,11 @@ export const BADGES: readonly Badge[] = [
   { id: "gold", name: "All That Glitters", text: "Win a gold medal in every stunt level", money: 800, xp: 800, won: (s) => SKY_LEVELS.every((l) => s.sky.best[l.id]?.medal === 3) },
   { id: "roofs", name: "Roof Runner", text: "Finish all three rooftop races", money: 200, xp: 200, won: (s) => ROOFS.every((l) => s.sky.best[l.id]) },
   { id: "giant", name: "Big Wheels", text: "Finish all giant rickshaw challenges", money: 250, xp: 250, won: (s) => GIANTS.every((l) => s.sky.best[l.id]) },
+  { id: "derby", name: "Derby Champion", text: "Win every destruction derby", money: 300, xp: 300, won: (s) => DERBIES.every((l) => s.sky.best[l.id]?.medal === 3) },
+  { id: "escape", name: "Gone Like the Wind", text: "Get away from the police", money: 60, xp: 80, won: (s) => s.chase.escapes >= 1 },
+  { id: "wanted", name: "Most Wanted", text: "Solve all five police cases by running", money: 300, xp: 300, won: (s) => Object.keys(s.chase.best).length >= 5 },
+  { id: "delivery", name: "Perfect Delivery", text: "Finish a taxi job with three stars", money: 60, xp: 80, won: (s) => s.taxi.perfect >= 1 },
+  { id: "company", name: "Memory Cabs", text: "Build the biggest taxi company", money: 500, xp: 400, won: (s) => s.taxi.level >= 6 },
   { id: "flowers", name: "Flower Seller", text: "Find 10 golden marigolds", money: 200, xp: 200, won: (s) => s.sky.flowers.length >= 10 },
   { id: "cups", name: "Cup Collector", text: "Win all three racing cups", money: 300, xp: 300, won: (s) => CUPS.every((c) => s.cups[c.id] === 1) },
   { id: "stories", name: "Keeper of Memories", text: "Help all ten passengers", money: 300, xp: 300, won: (s) => STORY_ORDER.every((id) => s.done.includes(id)) },

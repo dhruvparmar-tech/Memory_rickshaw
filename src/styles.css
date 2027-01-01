@@ -39,12 +39,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 h1 { font: 400 clamp(50px, 7.4vw, 104px) / 0.86 var(--paint); color: var(--yellow); text-shadow: 0.022em 0.028em 0 var(--maroon), 0.045em 0.056em 0 var(--maroon-deep), 0 0.12em 0.3em rgb(40 10 10 / 0.35); }
 h1 span { display: block; }
 h1 span + span { color: var(--cream); }
-#modes { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#modes { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .card { position: relative; display: grid; align-content: end; text-align: left; min-height: 92px; padding: 12px 15px 10px; border-radius: 7px; color: var(--cream); background: var(--maroon); box-shadow: inset 0 0 0 2.5px var(--yellow), 0 5px 0 var(--maroon-deep), 0 14px 22px -8px rgb(50 15 10 / 0.6); overflow: hidden; transition: transform 0.14s, box-shadow 0.14s, filter 0.14s; }
 .card::before { content: ""; position: absolute; inset: 2.5px; border-radius: 5px; background: var(--art, none) center / cover; transition: transform 0.35s; }
 .card::after { content: ""; position: absolute; inset: 2.5px; border-radius: 5px; background: linear-gradient(rgb(70 12 24 / 0) 20%, rgb(70 12 24 / 0.86)); }
-.card b { position: relative; z-index: 1; font: 400 27px/1 var(--paint); color: var(--yellow); text-shadow: 0.05em 0.06em 0 var(--maroon-deep); }
-.card small { position: relative; z-index: 1; font-size: 14px; line-height: 1.2; font-weight: 700; margin-top: 3px; text-shadow: 0 1px 4px rgb(50 10 15 / 0.9); }
+.card b { position: relative; z-index: 1; font: 400 24px/1 var(--paint); color: var(--yellow); text-shadow: 0.05em 0.06em 0 var(--maroon-deep); }
+.card small { position: relative; z-index: 1; font-size: 13px; line-height: 1.2; font-weight: 700; margin-top: 3px; text-shadow: 0 1px 4px rgb(50 10 15 / 0.9); }
 .card:hover { transform: translateY(-3px); box-shadow: inset 0 0 0 2.5px var(--yellow), 0 8px 0 var(--maroon-deep), 0 20px 26px -8px rgb(50 15 10 / 0.6); }
 .card:hover::before { transform: scale(1.05); }
 .card:active { transform: translateY(4px); box-shadow: inset 0 0 0 2.5px var(--yellow), 0 1px 0 var(--maroon-deep); }
@@ -54,10 +54,11 @@ h1 span + span { color: var(--cream); }
 .card.drive { --art: url("/cards/drive.webp"); }
 .card.race { --art: url("/cards/race.webp"); }
 .card.garage { --art: url("/cards/garage.webp"); }
-.card.settings { grid-column: 1 / -1; min-height: 0; padding: 10px 16px 8px; display: flex; align-items: baseline; gap: 12px; background: var(--maroon-deep); }
-.card.settings::after { display: none; }
-.card.settings b { font-size: 20px; }
-.card.settings small { margin: 0; }
+.card.taxi { --art: url("/cards/taxi.webp"); }
+.card.chase { --art: url("/cards/chase.webp"); }
+.card.roof { --art: url("/cards/roof.webp"); }
+.card.derby { --art: url("/cards/derby.webp"); }
+.card.giant { --art: url("/cards/giant.webp"); }
 #driver { width: 100%; display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 7px; background: rgb(90 15 22 / 0.8); }
 .lvl { display: grid; justify-items: center; line-height: 1; }
 .lvl small { font-size: 12px; font-weight: 700; }
@@ -307,7 +308,7 @@ h1 span + span { color: var(--cream); }
 #se-list { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 26px; margin: 2px 0; }
 #se-list div, #b-total div { display: flex; justify-content: space-between; gap: 10px; }
 #se-list dd, #b-total dd { margin: 0; font-weight: 700; color: var(--yellow); font-variant-numeric: tabular-nums; }
-#se-list dd.new::after { content: " New!"; color: #7df0dc; }
+#se-list dd.good { color: #7df0dc; }
 #se-pay { font: 400 25px/1.2 var(--paint); color: var(--yellow); white-space: pre; }
 #se-new { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 #se-new li { padding: 5px 12px 3px; border-radius: 5px; background: var(--green); font-weight: 700; font-size: 15px; }
@@ -339,6 +340,32 @@ h1 span + span { color: var(--cream); }
 .s-pick button:hover { background: #7a1a23; }
 .s-pick [aria-pressed="true"] { background: var(--yellow); color: var(--maroon-deep); }
 .s-pick input { width: 100%; height: 40px; margin: 0; accent-color: var(--yellow); }
+
+/* Police, derby */
+#wanted { position: absolute; left: var(--l); top: calc(var(--t) + 66px); width: 200px; padding: 7px 12px 9px; border-radius: 6px; background: rgb(90 15 22 / 0.8); }
+#w-stars { font-size: 26px; line-height: 1; letter-spacing: 2px; }
+#w-stars i { font-style: normal; color: rgb(255 241 207 / 0.25); }
+#w-stars .on { color: var(--yellow); }
+#w-state { font-size: 14px; font-weight: 700; line-height: 1.3; }
+#wanted > i, #health i { display: block; height: 7px; margin-top: 4px; border-radius: 4px; background: rgb(255 241 207 / 0.2); overflow: hidden; }
+#wanted u, #health u { display: block; height: 100%; background: #7df0dc; transition: width 0.15s linear; }
+#wanted.chase { box-shadow: inset 0 0 0 2px #ff5a4a; }
+#wanted.search { box-shadow: inset 0 0 0 2px #7df0dc; }
+#wanted.grab { background: #a3222c; box-shadow: inset 0 0 0 3px #fff1cf; }
+#wanted.grab u { background: #ff5a4a; }
+#health { position: absolute; left: var(--l); top: calc(var(--t) + 42px); width: 210px; display: grid; gap: 5px; font-size: 14px; font-weight: 700; text-shadow: 0 1px 5px rgb(40 15 15 / 0.95); }
+#health[hidden], #wanted[hidden] { display: none; }
+#health .left { font: 400 40px/1 var(--paint); color: var(--yellow); }
+#health .me { font-size: 17px; }
+#health .me i { height: 12px; }
+#health .weak u { background: #ff5a4a; }
+#health .out { opacity: 0.45; text-decoration: line-through; }
+body:has(#health:not([hidden])) #skybar { display: none; }
+.touch #wanted { left: auto; right: var(--r); top: calc(var(--t) + 54px); width: 150px; padding: 5px 9px 7px; }
+.touch #w-stars { font-size: 18px; }
+.touch #w-state { font-size: 12px; }
+.touch #health { left: auto; right: var(--r); top: calc(var(--t) + 54px); width: 140px; font-size: 12px; gap: 2px; }
+.touch #health .left { font-size: 24px; }
 
 /* High up the road ahead must stay free, so titles are smaller and sit at the top. */
 .skying #chapter { top: 19%; }
@@ -391,8 +418,10 @@ h1 span + span { color: var(--cream); }
   #brand { text-align: center; justify-self: center; }
   h1 { font-size: clamp(46px, 15vw, 104px); }
   .lead { margin: 8px auto 0; }
-  .card small { font-size: 12px; }
-  .card b { font-size: 23px; }
+  #modes { gap: 8px; }
+  .card small { display: none; }
+  .card.sky small { display: block; }
+  .card b { font-size: 19px; }
   .card { padding: 10px 11px 8px; }
   .card.sky b { font-size: 38px; }
   .card.sky small { font-size: 15px; }
@@ -421,7 +450,7 @@ h1 span + span { color: var(--cream); }
   .s-row { gap: 8px; font-size: 15px; }
   .s-pick button { font-size: 13px; }
 }
-@media (max-height: 760px) and (min-aspect-ratio: 1/1) {
+@media (max-height: 830px) and (min-aspect-ratio: 1/1) {
   #title { gap: 12px; }
   h1 { font-size: clamp(40px, 11.5vh, 84px); }
   .card.sky { min-height: 120px; }
@@ -441,10 +470,9 @@ h1 span + span { color: var(--cream); }
   .card b { font-size: 20px; }
   .card small { font-size: 12px; }
   .card.sky small { font-size: 14px; }
-  .card:not(.sky, .settings) small { display: none; }
+  .card:not(.sky) small { display: none; }
   #skyend .row { gap: 7px; flex-wrap: nowrap; }
   #skyend .plain { padding: 6px 10px; }
-  .card.settings { height: auto; padding: 6px 12px 4px; }
   #driver { padding: 5px 10px; }
   #sky .plate, #board .plate { padding: 12px 16px; }
   #sky h2, #board h2, #settings h2, #skyend h2 { font-size: 26px; }

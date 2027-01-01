@@ -2,11 +2,13 @@
  * Eight stunt levels and the open sky park. Each is drawn with the pen from track.ts. `npm test` sends a robot over every
  * metre with the real physics, so nothing here can be impossible to drive.
  */
+import { DERBIES } from "./derby";
 import { GIANTS } from "./giant";
 import { ROOFS } from "./roofs";
 import { Pen, type Layout } from "./track";
 
-export type SkyLevelId = "highway" | "ramp" | "spiral" | "bridge" | "drop" | "loop" | "neon" | "final" | RoofId | GiantId;
+export type SkyLevelId = "highway" | "ramp" | "spiral" | "bridge" | "drop" | "loop" | "neon" | "final" | RoofId | GiantId | DerbyId;
+export type DerbyId = "derby-mela" | "derby-scrap" | "derby-fort";
 export type RoofId = "bazaar-roofs" | "crane-site" | "skyline";
 export type GiantId = "giant-town" | "giant-smash" | "giant-leap" | "giant-maze";
 export type SkyLight = "day" | "gold" | "dusk" | "night";
@@ -28,6 +30,8 @@ export interface SkyLevel {
   size?: number;
   /** Knock over so many small things to finish; there are no gates then. */
   smash?: number;
+  /** Destruction derby against so many. The medal is for the place, and `limit` is the length of the round. */
+  derby?: number;
   /** Seconds until the level is lost. */
   limit?: number;
   draw(): Layout;
@@ -161,8 +165,8 @@ export const LEVELS: readonly SkyLevel[] = [
   },
 ];
 /** Every list of levels, for saves and records. */
-export const ALL_LEVELS: readonly SkyLevel[] = [...LEVELS, ...ROOFS, ...GIANTS];
-export const listOf = (id: string): readonly SkyLevel[] => [LEVELS, ROOFS, GIANTS].find((l) => l.some((q) => q.id === id)) ?? LEVELS;
+export const ALL_LEVELS: readonly SkyLevel[] = [...LEVELS, ...ROOFS, ...GIANTS, ...DERBIES];
+export const listOf = (id: string): readonly SkyLevel[] => [LEVELS, ROOFS, GIANTS, DERBIES].find((l) => l.some((q) => q.id === id)) ?? LEVELS;
 export const levelOf = (id: SkyLevelId) => ALL_LEVELS.find((l) => l.id === id)!;
 /** A level opens when the one before it is finished. */
 export const levelOpen = (id: SkyLevelId, done: readonly string[]) => {

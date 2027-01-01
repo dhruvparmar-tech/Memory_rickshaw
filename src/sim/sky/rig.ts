@@ -146,6 +146,16 @@ export class Rig {
     return -into;
   }
 
+  /** Thrown into the air by somebody else. */
+  toss(up: V3, roll: number) {
+    this.v = add(this.v, up);
+    if (!this.grounded) return;
+    this.leave(0);
+    this.events.pop();
+    this.p = add(this.p, this.up, 0.05);
+    this.spin.roll = roll;
+  }
+
   step(input: SkyInput) {
     const dt = STEP;
     this.crashed = Math.max(0, this.crashed - dt);
@@ -345,7 +355,7 @@ export class Rig {
       if (Math.abs(q.u) <= q.w + 0.45) {
         if (into < 0 && before > -0.25 && q.h <= 0.02) {
           if (!down || q.h < down.h) down = q;
-        } else if (into > 0 && q.h > -2.1 && q.h < -0.2 && before < q.h) bump.push(q);
+        } else if (into > 0 && q.h > -2.1 && q.h < -0.2 && before < q.h && !this.world.layout.ribbons[q.ribbon]!.solid) bump.push(q);
       }
     });
     if (down) return this.land(down);

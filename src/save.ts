@@ -66,6 +66,10 @@ export interface Save {
   records: { combo: number; jump: number; air: number; speed: number };
   total: Record<Count, number>;
   daily: { day: string; counts: Partial<Record<Count, number>>; paid: string[]; /** Coins found in the city today. */ city: number[] };
+  /** Best time of every police case, and how often you got away. */
+  chase: { best: Record<number, number>; escapes: number };
+  /** The taxi company. */
+  taxi: { level: number; jobs: number; earned: number; perfect: number };
   badges: string[];
   boards: Record<string, Row[]>;
   settings: Settings;
@@ -93,11 +97,11 @@ export const VERSION = 2;
 const KEY = "memory-rickshaw:save";
 /** The save as it was before an update or a problem, so nothing is ever lost for good. */
 export const BACKUP = "memory-rickshaw:save:backup";
-const noCounts = (): Record<Count, number> => ({ races: 0, jumps: 0, points: 0, drift: 0, coins: 0, flips: 0, perfect: 0, rides: 0, stunts: 0, near: 0 });
+const noCounts = (): Record<Count, number> => ({ races: 0, jumps: 0, points: 0, drift: 0, coins: 0, flips: 0, perfect: 0, rides: 0, stunts: 0, near: 0, jobs: 0, escapes: 0 });
 const fresh = (): Save => ({
   money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0,
   version: VERSION, xp: 0, vehicle: "classic", vehicles: ["classic"], look: { ...PLAIN_LOOK }, sky: { best: {}, flowers: [], tasks: [], squares: [] },
-  records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, badges: [], boards: {},
+  records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, chase: { best: {}, escapes: 0 }, taxi: { level: 1, jobs: 0, earned: 0, perfect: 0 }, badges: [], boards: {},
   settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "cycle", ghost: "best", weather: "changing", speech: "hinglish", voice: false },
 });
 
@@ -138,6 +142,10 @@ function second(s: Save, raw: Record<string, unknown>) {
   const d = isBox(raw.daily) ? raw.daily : {}, counts = isBox(d.counts) ? d.counts : {};
   s.daily = { day: typeof d.day === "string" ? d.day : "", counts: {}, paid: words(d.paid), city: Array.isArray(d.city) ? d.city.filter((q): q is number => Number.isInteger(q)) : [] };
   for (const k of Object.keys(s.total) as Count[]) if (num(counts[k])) s.daily.counts[k] = num(counts[k]);
+  const ch = isBox(raw.chase) ? raw.chase : {}, tx = isBox(raw.taxi) ? raw.taxi : {};
+  s.chase = { best: {}, escapes: Math.floor(num(ch.escapes)) };
+  for (const [k, v] of Object.entries(isBox(ch.best) ? ch.best : {})) if (/^[0-4]$/.test(k) && num(v) > 0) s.chase.best[Number(k)] = num(v);
+  s.taxi = { level: Math.floor(num(tx.level, 1, 6, 1)), jobs: Math.floor(num(tx.jobs)), earned: Math.floor(num(tx.earned)), perfect: Math.floor(num(tx.perfect)) };
   s.badges = words(raw.badges);
   s.boards = {};
   for (const [k, list] of Object.entries(isBox(raw.boards) ? raw.boards : {})) if (Array.isArray(list)) s.boards[k] = list.filter((q): q is Row => isBox(q) && typeof q.value === "number" && Number.isFinite(q.value) && typeof q.on === "string").slice(0, 5);

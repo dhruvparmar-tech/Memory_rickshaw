@@ -28,15 +28,20 @@
       </div>
       <nav id="modes" aria-label="Game modes">
         <button id="open-sky-1" class="card sky"><b>Sky Stunt</b><small>Loops, flips and giant ramps, high above the city</small></button>
-        <button id="drive" class="card drive"><b>Drive</b><small>The city and its passengers</small></button>
-        <button id="open-race-1" class="card race"><b>Race</b><small>Three cups, six rivals</small></button>
+        <button id="drive" class="card drive"><b>Drive</b><small id="drive-text">The open city</small></button>
+        <button id="open-taxi-1" class="card taxi"><b>Taxi</b><small>Build a company</small></button>
+        <button id="open-chase-1" class="card chase"><b>Police</b><small>Run, hide, escape</small></button>
+        <button id="open-race-1" class="card race"><b>Race</b><small>Three cups</small></button>
+        <button id="open-roof-1" class="card roof"><b>Rooftops</b><small>Race over the houses</small></button>
+        <button id="open-derby-1" class="card derby"><b>Derby</b><small>Last one rolling</small></button>
+        <button id="open-giant-1" class="card giant"><b>Giant</b><small>As tall as a house</small></button>
         <button id="open-garage-1" class="card garage"><b>Garage</b><small>Build your rickshaw</small></button>
-        <button id="open-settings-1" class="card settings"><b>Settings</b><small>Picture, sound, camera</small></button>
       </nav>
       <div id="driver">
         <p class="lvl"><small>Level</small><b data-level>1</b></p>
         <div class="xp"><p><span data-xp>0 / 150 XP</span><span class="purse">₹<b data-money>0</b></span></p><i><u data-xpbar></u></i></div>
         <button id="open-board-1" class="plain solid">Challenges<em id="badge-dot" hidden></em></button>
+        <button id="open-settings-1" class="plain solid">Settings</button>
       </div>
       <ul id="album" aria-label="Passengers you have helped"></ul>
     </main>
@@ -52,6 +57,8 @@
       </div>
       <div id="racebar" hidden><p><b id="rb-place">7</b><span>/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
       <div id="skybar" hidden><p id="sb-name"></p><p id="sb-time"></p><p id="sb-place"></p><p id="sb-gates"></p><p id="sb-ghost"></p><p id="sb-score"></p></div>
+      <div id="wanted" hidden><p id="w-stars" aria-label="Wanted level"></p><p id="w-state" role="status"></p><i><u id="w-bar"></u></i></div>
+      <div id="health" aria-hidden="true" hidden></div>
       <div id="split" aria-hidden="true"><b></b><small></small></div>
       <div id="count" aria-live="assertive"></div>
       <div id="chapter" aria-live="polite"><small id="chapter-who"></small><b id="chapter-name"></b></div>
@@ -90,13 +97,14 @@
           <button id="p-camera" class="plain solid">Camera</button>
           <button id="open-settings-2" class="plain solid">Settings</button>
           <button id="open-garage-2" class="plain solid">Garage</button>
+          <button id="open-taxi-2" class="plain solid">Taxi jobs</button>
           <button id="open-race-2" class="plain solid">Race</button>
-          <button id="open-sky-2" class="plain solid">Sky Stunt</button>
           <button id="open-board-2" class="plain solid">Challenges</button>
           <button id="to-title" class="plain solid">Main menu</button>
         </div>
         <button id="quit-race" class="plain" hidden>Leave the race</button>
         <button id="quit-sky" class="plain" hidden>Back down to the city</button>
+        <button id="quit-job" class="plain" hidden>Stop this job</button>
         <button id="leave" class="plain" hidden>Let the passenger out here</button>
         <dl class="keys" id="keys-road">
           <div><dt>Arrows or W A S D</dt><dd>drive</dd></div>
@@ -176,7 +184,7 @@
     <section id="sky" class="screen" aria-label="Sky Stunt" inert>
       <div class="plate">
         <header><h2 id="sky-title" class="paint">Sky Stunt</h2><p class="purse">₹<b data-money>0</b></p></header>
-        <button id="sky-park"><b>Sky Park</b><span>Drive freely between floating squares, loops and a spiral tower. Seven challenges and hidden marigolds.</span><small id="sky-park-info"></small></button>
+        <button id="sky-park"></button>
         <div id="sky-levels"></div>
         <button id="sky-ok" class="plain solid">Back</button>
       </div>
@@ -192,7 +200,7 @@
         <div class="row">
           <button id="se-next" class="big">Next level</button>
           <button id="se-again" class="plain solid">Replay</button>
-          <button id="se-levels" class="plain solid">All levels</button>
+          <button id="se-levels" class="plain solid">List</button>
           <button id="se-title-btn" class="plain solid">Main menu</button>
         </div>
       </div>

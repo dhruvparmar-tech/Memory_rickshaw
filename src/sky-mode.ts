@@ -60,6 +60,8 @@ export class SkyMode {
   gap: number | null = null;
   private readonly ghostView: GhostView;
   private cast: Model[] = [];
+  /** Steel body, from the workshop. */
+  tough = 0;
 
   constructor(
     private readonly stage: Stage, private readonly chase: Chase, private readonly model: RickshawModel, private readonly movers: Movers,
@@ -99,14 +101,18 @@ export class SkyMode {
   }
   private fresh(layout: ConstructorParameters<typeof SkyRun>[0], tune: SkyTune) {
     const l = this.level;
-    return new SkyRun(layout, tune, !l, { rivals: l?.rivals, size: l?.size, smash: l?.smash, limit: l?.limit });
+    return new SkyRun(layout, tune, !l, { rivals: l?.rivals, size: l?.size, smash: l?.smash, limit: l?.limit, derby: l?.derby, tough: this.tough });
   }
   private start() {
     const run = this.run!;
     this.ghost = this.level ? ghosts.get(this.place, this.settings().ghost) : null;
     this.gap = null;
     this.model.root.scale.setScalar(run.rig.size);
-    this.cast.forEach((m, i) => (m.root.visible = i < run.rivals.length));
+    this.cast.forEach((m, i) => {
+      m.root.visible = i < run.rivals.length;
+      m.wreck(0);
+    });
+    this.model.wreck(0);
     this.task = null;
     this.near = "";
     this.lean = this.leanV = this.dip = this.dipV = 0;
@@ -133,6 +139,8 @@ export class SkyMode {
     this.task = null;
     this.ghost = null;
     this.model.root.scale.setScalar(1);
+    this.model.wreck(0);
+    this.hud.health(null);
     this.view.close();
     this.hud.sky = null;
     this.stage.high = false;
@@ -266,6 +274,23 @@ export class SkyMode {
       }
       case "place":
         return;
+      case "smack": {
+        const near = e.to.rival === null || e.by.rival === null, k = Math.min(1, e.force / 32);
+        if (near) {
+          snd.crash(6 + e.force * 0.5);
+          this.chase.kick(0.08 + k * 0.4);
+          this.leanV += (Math.random() - 0.5) * 9 * k;
+        } else if (len(sub(e.at, r.p)) < 40) snd.crash(4);
+        return this.sparks(e.at, 8 + Math.round(k * 26));
+      }
+      case "wreck": {
+        const me = e.who.rival === null;
+        snd.boom(me ? 2 : 14);
+        this.chase.kick(me ? 0.5 : 0.2);
+        this.burst(e.who.rig.p, ["#ff8a1c", "#ffd23f"], 46);
+        for (let n = 0; n < 16; n++) this.movers.smoke.emit(e.who.rig.p[0], e.who.rig.p[1] + 1, e.who.rig.p[2], { vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 4, vz: (Math.random() - 0.5) * 6, size: 1.6, life: 2, grow: 2.4, color: "#3a3440", alpha: 0.5 });
+        return me ? hud.say("You are out!", 2) : hud.chapter(e.by?.rival === null ? "You wrecked" : "Out", e.who.name);
+      }
       case "finish": {
         for (let k = 0; k < 4; k++) this.burst(add(r.p, [(k - 1.5) * 4, 5 + k, 0]), [["#ffd23f", "#ff5fa0"], ["#2fe0c4", "#ffffff"]][k % 2] as [string, string], 40);
         return this.host.finished(this.level!, run);
@@ -394,6 +419,15 @@ export class SkyMode {
   }
   /** Rivals and the ghost. */
   private others(dt: number, k: number, run: SkyRun) {
+    if (run.derby) {
+      const d = run.derby;
+      this.hud.health(d.all.map((f) => ({ name: f.name, health: f.health, out: f.out !== null, me: f.rival === null })), Math.max(0, (this.level!.limit ?? 90) - Math.max(0, run.clock)));
+      d.all.forEach((f, i) => {
+        (f.rival ? this.cast[i - 1]! : this.model).wreck(clamp((85 - f.health) / 85, 0, 1));
+        // The worse it gets, the darker the smoke.
+        if (f.health < 60 && Math.random() < dt * (f.out !== null ? 16 : (60 - f.health) * 0.35)) this.movers.smoke.emit(f.rig.p[0] + f.rig.fwd[0], f.rig.p[1] + 1.1, f.rig.p[2] + f.rig.fwd[2], { vx: (Math.random() - 0.5), vy: 1.6, vz: (Math.random() - 0.5), size: 0.6, life: 1.3, grow: 2.4, color: f.health < 30 ? "#2b2730" : "#a8a0a0", alpha: 0.45 });
+      });
+    }
     run.rivals.forEach((q, i) => {
       const m = this.cast[i]!, r = q.rig, p = lerp(q.was, r.p, k);
       m.root.visible = q.lost <= 0;

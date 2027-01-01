@@ -2,6 +2,7 @@
 import { clamp, STEP } from "../rickshaw";
 import { StuntBook } from "../stunts";
 import { Recorder } from "../ghost";
+import { Derby, type DerbyEvent } from "./derby";
 import { Rng } from "../rng";
 import { PLAIN, Rig, type SkyEvent, type SkyInput, type SkyTune } from "./rig";
 import { frameAt, SkyWorld, type Frame, type Gate, type Layout, type Moving, type Toy } from "./track";
@@ -23,11 +24,12 @@ export type RunEvent =
   /** The time is up. */
   | { type: "lost" }
   | { type: "smash"; index: number; count: number }
-  | { type: "place"; place: number };
+  | { type: "place"; place: number }
+  | DerbyEvent;
 
 /** Somebody you race against. They use the same pedals and the same physics as you. */
 export interface Rival { name: string; rig: Rig; passed: number; time: number | null; pace: number; side: number; think: number; lost: number; back: { f: Frame; speed: number }; was: V3; nitro: number }
-export const NAMES = ["Chhat Champion Chhotu", "Parkour Pinky", "Balcony Babu", "Terrace Tony"] as const;
+export const NAMES = ["Chhat Champion Chhotu", "Parkour Pinky", "Balcony Babu", "Terrace Tony", "Godown Golu"] as const;
 /** What happened to a toy: when it was hit, and how it flies. */
 export interface Tumble { at: number; v: V3; spin: number }
 export function toyAt(t: Toy, time: number): { p: V3; rot: number } {
@@ -82,13 +84,14 @@ export class SkyRun {
   /** The clock ran out before the work was done. */
   over = false;
   readonly tape = new Recorder();
+  readonly derby: Derby | null = null;
   private was: V3;
   private sleep = 0;
   private readonly rng: Rng;
   private strip = new Map<number, number>();
 
   /** `free`: no clock, no order of gates; the last light you touched is where you come back. */
-  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number } = {}) {
+  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number; derby?: number; tough?: number } = {}) {
     this.world = new SkyWorld(layout);
     this.rig = new Rig(this.world, o.size ?? 1);
     this.rng = new Rng(o.seed ?? Date.now());
@@ -103,12 +106,16 @@ export class SkyRun {
     this.rig.place(grid);
     this.was = this.rig.p;
     if (free) this.clock = 0;
-    for (let i = 0; i < (o.rivals ?? 0); i++) {
-      const side = i % 2 ? 4.2 : -4.2, f = this.world.at(start.ribbon, Math.max(3, start.s - 5 - Math.floor(i / 2) * 5), side), rig = new Rig(this.world), pace = 0.9 + i * 0.035 + this.rng.range(-0.01, 0.015);
+    const many = o.derby ?? o.rivals ?? 0;
+    for (let i = 0; i < many; i++) {
+      // In the arena everybody stands in a big ring and looks at the middle.
+      const a = ((i + 1) / (many + 1)) * Math.PI * 2 + Math.PI, round = o.derby ? ring(layout, a) : null;
+      const side = i % 2 ? 4.2 : -4.2, f = round ?? this.world.at(start.ribbon, Math.max(3, start.s - 5 - Math.floor(i / 2) * 5), side), rig = new Rig(this.world), pace = 0.9 + i * 0.035 + this.rng.range(-0.01, 0.015);
       rig.tune = { ...PLAIN, top: pace, power: pace };
       rig.place(f);
       this.rivals.push({ name: NAMES[i % NAMES.length]!, rig, passed: 0, time: null, pace, side: side * 0.5, think: 0, lost: 0, back: { f, speed: 0 }, was: f.p, nitro: this.rng.range(6, 12) });
     }
+    if (o.derby) this.derby = new Derby(this.rig, this.rivals, o.seed, o.tough);
   }
   get running() {
     return this.clock >= 0 && this.finished === null && !this.over;
@@ -143,7 +150,7 @@ export class SkyRun {
     }
     this.was = rig.p;
     const over = this.finished !== null || this.over;
-    if (!over && !this.free) this.tape.add(this.clock, rig);
+    if (!over && !this.free && !this.o.derby) this.tape.add(this.clock, rig);
     rig.step(over ? { steer: 0, throttle: rig.speed > 6 ? -0.7 : 0, drift: false, nitro: false } : input);
     for (const e of rig.events.splice(0)) this.react(e);
     this.tally.top = Math.max(this.tally.top, rig.speed);
@@ -157,7 +164,8 @@ export class SkyRun {
       this.passGates();
       this.falling();
       this.toys();
-      if (this.o.limit && this.clock > this.o.limit && this.finished === null) {
+      if (this.derby) this.fight();
+      else if (this.o.limit && this.clock > this.o.limit && this.finished === null) {
         this.over = true;
         this.events.push({ type: "lost" });
       }
@@ -214,6 +222,7 @@ export class SkyRun {
         this.book.touched(m);
         if (force > 2) {
           this.events.push({ type: "knock", force, at });
+          this.derby?.hurt(this.derby.you, clamp(force * 0.7, 2, 14), null, this.clock);
           if (force > 9) this.book.crash();
         }
       } else if (far < reach + 1.5 && rig.speed > 17 && this.book.near(m)) {
@@ -246,7 +255,7 @@ export class SkyRun {
   private done() {
     this.finished = this.clock;
     this.book.bank();
-    this.place = 1 + this.rivals.filter((r) => r.time !== null).length;
+    this.place = this.derby ? this.derby.place : 1 + this.rivals.filter((r) => r.time !== null).length;
     this.events.push({ type: "finish", time: this.clock });
   }
 
@@ -269,10 +278,41 @@ export class SkyRun {
     });
   }
 
+  private fight() {
+    const d = this.derby!;
+    d.step(this.clock);
+    // The walls of the arena are as high as the sky: nobody is thrown out.
+    const rib = this.layout.ribbons[0]!, c = frameAt(rib.nodes, rib.length / 2), w = c.w - 1, l = rib.length / 2 - 1;
+    for (const { rig } of d.all) for (const [axis, most] of [[c.r, w], [c.t, l]] as const) {
+      const at = dot(sub(rig.p, c.p), axis), v = dot(rig.v, axis);
+      if (Math.abs(at) <= most) continue;
+      rig.p = add(rig.p, axis, Math.sign(at) * most - at);
+      if (v * at > 0) rig.v = add(rig.v, axis, -v * 1.4);
+    }
+    for (const e of d.events.splice(0)) {
+      this.events.push(e);
+      if (e.type === "smack" && e.by === d.you && e.damage > 3) this.book.add("near", e.damage > 13 ? "Massive hit" : e.damage > 8 ? "Hard hit" : "Hit", e.damage * 22);
+      if (e.type === "wreck" && e.by === d.you) this.book.add("perfect", "Wrecked!", 400);
+    }
+    this.place = d.place;
+    if (d.you.out !== null) {
+      this.over = true;
+      this.events.push({ type: "lost" });
+    } else if (d.alive.length === 1 || this.clock > (this.o.limit ?? 90)) this.done();
+  }
+
   /* ----------------------------------------------------------------- rivals */
 
   private race() {
     if (!this.rivals.length) return;
+    if (this.derby) {
+      for (const f of this.derby.all) if (f.rival) {
+        f.rival.was = f.rig.p;
+        f.rig.step(this.finished === null ? this.derby.drive(f) : { steer: 0, throttle: 0, drift: false, nitro: false });
+        f.rig.events.length = 0;
+      }
+      return;
+    }
     for (const r of this.rivals) {
       if (r.lost > 0) {
         r.lost -= STEP;
@@ -345,6 +385,11 @@ export class SkyRun {
 
 /* ------------------------------------------------------------------- robot */
 
+/** A place on the edge of the arena, looking at its middle. */
+function ring(layout: Layout, a: number): Frame {
+  const r = layout.ribbons[0]!, c = frameAt(r.nodes, r.length / 2), d = Math.min(c.w, r.length / 2) - 9, out: V3 = [Math.sin(a), 0, Math.cos(a)], t = mul(out, -1);
+  return { p: add(c.p, out, d), t, n: [0, 1, 0], r: [-t[2], 0, t[0]], w: 1 };
+}
 const lerpHalf = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 function through(g: Gate, was: V3, c: V3): boolean {
   const a = dot(sub(was, g.p), g.t), d = sub(c, g.p), b = dot(d, g.t), u = dot(d, g.r), h = dot(d, g.n);
@@ -355,6 +400,7 @@ function through(g: Gate, was: V3, c: V3): boolean {
 export function robot(run: SkyRun, rig = run.rig, side = 0): SkyInput {
   const q = rig.road;
   if (run.layout.toys && rig === run.rig) return roam(run);
+  if (run.derby) return run.derby.drive(run.derby.all.find((f) => f.rig === rig)!);
   if (!q || !rig.grounded) return { steer: 0, throttle: 1, drift: false, nitro: false };
   const nodes = run.layout.ribbons[q.ribbon]!.nodes, look = 6 + Math.abs(rig.forward) * 0.34;
   const end = nodes[nodes.length - 1]!.s, f0 = frameAt(nodes, Math.min(end, q.s + look)), here = frameAt(nodes, q.s + 8);

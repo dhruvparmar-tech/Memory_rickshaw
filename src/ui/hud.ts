@@ -8,6 +8,7 @@ import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from 
 import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
 import { GIANTS } from "../sim/sky/giant";
 import { ALL_LEVELS, levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
+import { DERBIES } from "../sim/sky/derby";
 import { ROOFS } from "../sim/sky/roofs";
 import { PARK_TASKS } from "../sim/sky/park";
 import type { StuntBook, StuntEvent } from "../sim/stunts";
@@ -21,6 +22,10 @@ const TABS: readonly [Shelf, string, string][] = [
   ["vehicle", "Vehicles", "Each one drives differently in races and in the sky."], ["paint", "Paint", ""], ["wheels", "Wheels", ""], ["decal", "Roof art", ""], ["topper", "On top", ""], ["lights", "Lights", ""],
   ["parts", "Upgrades", "For races and the sky. Rides always use the ordinary engine; only the nitro tank helps everywhere."], ["horn", "Horn", ""],
 ];
+/** What happened, for the results screen of any mode. */
+export interface Report { title: string; medal: number; medalText: string; rows: readonly (readonly [name: string, value: string, good?: boolean])[]; pay: number; xp: number; news: readonly string[]; next: string | null }
+/** One thing to choose on the big list. */
+export interface Card { name: string; about: string; foot: string; tone: "day" | "gold" | "dusk" | "night"; hard?: number; locked?: boolean; badge?: string; medal?: number; go(): void }
 /** One finished run, for the results screen. */
 export interface SkyEnd { level: SkyLevel; time: number; best: number | null; record: boolean; medal: number; /** Place among the rivals, if there were any. */ place: number; rivals: number; /** The time ran out. */ lost?: boolean; score: number; bestScore: number; combo: number; falls: number; coins: number; money: number; xp: number; news: string[]; next: SkyLevel | null }
 
@@ -178,6 +183,7 @@ export class Hud {
     const paid = save.daily.day === dayOf() ? save.daily.paid : [], left = dailyTasks(dayOf()).filter((t) => !paid.includes(t.id)).length;
     $("badge-dot").hidden = !left;
     $("badge-dot").textContent = String(left);
+    $("drive-text").textContent = save.done.length < STORY_ORDER.length ? `Passenger ${save.done.length + 1} of ${STORY_ORDER.length}` : "The open city";
     this.purse(save.money);
   }
 
@@ -417,49 +423,104 @@ export class Hud {
     setTimeout(() => box.remove(), 4700);
   }
 
-  levels(save: Save, set1: "sky" | "roof" | "giant", go: (id: SkyLevelId | "park") => void) {
-    const list = { sky: SKY_LEVELS, roof: ROOFS, giant: GIANTS }[set1];
-    $("sky-title").textContent = { sky: "Sky Stunt", roof: "Rooftop Racing", giant: "Giant Rickshaw" }[set1];
-    $("sky-park").hidden = set1 !== "sky";
-    const done = Object.keys(save.sky.best);
-    $("sky-park-info").textContent = `${save.sky.tasks.length} of ${PARK_TASKS.length} challenges · ${save.sky.flowers.filter((f) => f.startsWith("park:")).length} marigolds`;
-    $("sky-park").onclick = () => go("park");
-    $("sky-levels").replaceChildren(...list.map((l, i) => {
-      const open = levelOpen(l.id, done), best = save.sky.best[l.id], b = el("button", "", `lv ${l.light}`);
-      b.disabled = !open;
-      const head = el("span", "", "head"), hard = el("span", "", "hard");
-      head.append(el("i", String(i + 1)), el("b", l.name));
-      hard.append(...Array.from({ length: 5 }, (_, k) => el("u", "", k < l.hard ? "on" : "")));
-      hard.setAttribute("role", "img");
-      hard.setAttribute("aria-label", `Difficulty ${l.hard} of 5`);
-      const flowers = save.sky.flowers.filter((f) => f.startsWith(`${l.id}:`)).length;
-      b.append(head, el("span", open ? l.about : `Finish ${list[i - 1]!.name} to open it.`, "about"), hard);
-      const foot = el("small", best ? `${clock2(best.time)} · ${best.score.toLocaleString("en-IN")} pts${flowers ? ` · ${flowers} ✿` : ""}` : open ? `Gold under ${clock2(l.times[0])}` : "Locked");
-      if (best) foot.prepend(el("em", MEDAL[best.medal], `medal m${best.medal}`));
+  /** The big list: levels, cases, jobs or derbies. `top` is a wide button above it. */
+  cards(title: string, list: readonly Card[], top: { name: string; text: string; foot: string; go(): void; off?: boolean } | null = null) {
+    $("sky-title").textContent = title;
+    const t = $<HTMLButtonElement>("sky-park");
+    t.hidden = !top;
+    if (top) {
+      t.replaceChildren(el("b", top.name), el("span", top.text), el("small", top.foot));
+      t.disabled = !!top.off;
+      t.onclick = top.go;
+    }
+    $("sky-levels").replaceChildren(...list.map((c, i) => {
+      const b = el("button", "", `lv ${c.tone}`), head = el("span", "", "head"), foot = el("small", c.foot);
+      b.disabled = !!c.locked;
+      head.append(el("i", c.badge ?? String(i + 1)), el("b", c.name));
+      b.append(head, el("span", c.about, "about"));
+      if (c.hard) {
+        const hard = el("span", "", "hard");
+        hard.append(...Array.from({ length: 5 }, (_, k) => el("u", "", k < c.hard! ? "on" : "")));
+        hard.setAttribute("role", "img");
+        hard.setAttribute("aria-label", `Difficulty ${c.hard} of 5`);
+        b.append(hard);
+      }
+      if (c.medal !== undefined) foot.prepend(el("em", MEDAL[c.medal], `medal m${c.medal}`));
       b.append(foot);
-      b.addEventListener("click", () => go(l.id));
+      b.addEventListener("click", c.go);
       return b;
     }));
+  }
+  levels(save: Save, set1: "sky" | "roof" | "giant" | "derby", go: (id: SkyLevelId | "park") => void) {
+    const list = { sky: SKY_LEVELS, roof: ROOFS, giant: GIANTS, derby: DERBIES }[set1], done = Object.keys(save.sky.best), derby = set1 === "derby";
+    this.cards({ sky: "Sky Stunt", roof: "Rooftop Racing", giant: "Giant Rickshaw", derby: "Destruction Derby" }[set1], list.map((l, i) => {
+      const open = levelOpen(l.id, done), best = save.sky.best[l.id], flowers = save.sky.flowers.filter((f) => f.startsWith(`${l.id}:`)).length;
+      return {
+        name: l.name, about: open ? l.about : `Finish ${list[i - 1]!.name} to open it.`, tone: l.light, hard: l.hard, locked: !open, medal: best?.medal, go: () => go(l.id),
+        foot: best ? `${derby ? "" : `${clock2(best.time)} · `}${best.score.toLocaleString("en-IN")} pts${flowers ? ` · ${flowers} ✿` : ""}` : open ? (derby ? `${l.derby} rivals` : `Gold under ${clock2(l.times[0])}`) : "Locked",
+      };
+    }), set1 === "sky" ? { name: "Sky Park", text: "Drive freely between floating squares, loops and a spiral tower. Seven challenges and hidden marigolds.", foot: `${save.sky.tasks.length} of ${PARK_TASKS.length} challenges · ${save.sky.flowers.filter((f) => f.startsWith("park:")).length} marigolds`, go: () => go("park") } : null);
     this.purse(save.money);
   }
-  skyEnd(r: SkyEnd) {
-    $("se-title").textContent = r.lost ? "Time is up!" : r.rivals && r.place === 1 ? "You won!" : `${r.level.name} done!`;
+
+  report(r: Report) {
+    $("se-title").textContent = r.title;
     $("se-medal").className = `medal m${r.medal}`;
-    $("se-medal").textContent = r.lost ? "So close. Once more?" : r.medal ? `${MEDAL[r.medal]} medal` : `Bronze needs ${clock2(r.level.times[2])}`;
-    const row = (name: string, value: string, good = false) => {
+    $("se-medal").textContent = r.medalText;
+    $("se-list").replaceChildren(...r.rows.map(([name, value, good]) => {
       const d = el("div");
-      d.append(el("dt", name), el("dd", value, good ? "new" : ""));
+      d.append(el("dt", name), el("dd", value, good ? "good" : ""));
       return d;
-    };
-    $("se-list").replaceChildren(
-      row("Time", clock2(r.time), r.record), row("Best time", r.best ? clock2(r.best) : "–"), row("Stunt score", r.score.toLocaleString("en-IN"), r.score > 0 && r.score >= r.bestScore), row("Best score", r.bestScore.toLocaleString("en-IN")),
-      row("Best combo", r.combo.toLocaleString("en-IN")), row("Coins", String(r.coins)), row("Falls", String(r.falls)), ...(r.rivals ? [row("Place", `${nth(r.place)} of ${r.rivals + 1}`, r.place === 1)] : []),
-    );
-    $("se-pay").textContent = `+ ${rupees(r.money)}  ·  + ${r.xp} XP`;
+    }));
+    $("se-pay").textContent = r.pay || r.xp ? `+ ${rupees(r.pay)}  ·  + ${r.xp} XP` : "";
     $("se-new").replaceChildren(...r.news.map((n) => el("li", n)));
     $("se-next").hidden = !r.next;
-    $("se-next").textContent = r.next ? `Next: ${r.next.name}` : "";
+    $("se-next").textContent = r.next ? `Next: ${r.next}` : "";
     this.screen("skyend");
+  }
+  skyEnd(r: SkyEnd) {
+    const derby = r.level.derby, rows: [string, string, boolean?][] = derby ? [["Place", `${nth(r.place)} of ${r.rivals + 1}`, r.place === 1], ["Time", clock2(r.time)]] : [["Time", clock2(r.time), r.record], ["Best time", r.best ? clock2(r.best) : "–"]];
+    rows.push(["Stunt score", r.score.toLocaleString("en-IN"), r.score > 0 && r.score >= r.bestScore], ["Best score", r.bestScore.toLocaleString("en-IN")], ["Best combo", r.combo.toLocaleString("en-IN")]);
+    if (!derby) rows.push(["Coins", String(r.coins)], ["Falls", String(r.falls)]);
+    if (r.rivals && !derby) rows.push(["Place", `${nth(r.place)} of ${r.rivals + 1}`, r.place === 1]);
+    this.report({
+      title: r.lost ? (derby ? "Wrecked!" : "Time is up!") : r.rivals && r.place === 1 ? "You won!" : `${r.level.name} done!`, medal: r.medal,
+      medalText: r.lost ? (derby ? "The mechanic is already laughing. Good as new in a minute." : "So close. Once more?") : r.medal ? `${MEDAL[r.medal]} medal` : derby ? "Only the first three get a medal" : `Bronze needs ${clock2(r.level.times[2])}`,
+      rows, pay: r.money, xp: r.xp, news: r.news, next: r.next?.name ?? null,
+    });
+  }
+
+  /** Stars, and how close you are to getting away or to being caught. */
+  wanted(d: { level: number; state: string; escape: number; grab: number } | null) {
+    $("wanted").hidden = !d;
+    if (!d) return;
+    const key = `${d.level}${d.state}${d.grab > 0.05}`;
+    if ($("wanted").dataset.key !== key) {
+      $("wanted").dataset.key = key;
+      $("w-stars").replaceChildren(...Array.from({ length: 5 }, (_, i) => el("i", "★", i < d.level ? "on" : "")));
+      $("w-state").textContent = d.grab > 0.05 ? "They have you! Move!" : d.state === "search" ? "Hidden. They are searching" : "They see you";
+      $("wanted").className = d.grab > 0.05 ? "grab" : d.state;
+    }
+    $("w-bar").style.width = `${(d.grab > 0.05 ? d.grab : d.escape) * 100}%`;
+  }
+  /** How whole everybody is in the derby, you first. */
+  health(list: readonly { name: string; health: number; out: boolean; me: boolean }[] | null, left = 0) {
+    $("health").hidden = !list;
+    if (!list) return;
+    const box = $("health");
+    if (box.children.length !== list.length + 1) box.replaceChildren(el("p", "", "left"), ...list.map((f) => {
+      const d = el("div", "", f.me ? "me" : ""), i = el("i");
+      i.append(el("u"));
+      d.append(el("span", f.name), i);
+      return d;
+    }));
+    box.firstElementChild!.textContent = `${Math.ceil(left)} s`;
+    list.forEach((f, i) => {
+      const d = box.children[i + 1]! as HTMLElement;
+      d.classList.toggle("out", f.out);
+      (d.querySelector("u") as HTMLElement).style.width = `${f.health}%`;
+      d.classList.toggle("weak", f.health < 35);
+    });
   }
 
   board(save: Save) {
