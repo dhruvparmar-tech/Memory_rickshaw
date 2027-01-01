@@ -38,6 +38,8 @@ Railway, Fly.io or any small computer with Node. It must be **one** instance: ro
 ## What it checks
 
 It knows the same tracks and gates as the game. The game only sends where it is; the server decides how far somebody is, who is
-home and who won. Too fast, a skipped gate or a jump: the player is put back to the last place that was possible. It does not know
+home and who won. Too fast, a skipped gate or a jump: the player is put back to the last place that was possible. In a
+derby the game says "I drove into them"; the server looks up where both really were and how fast, and works out the damage
+itself. Drums and beams it checks on its own. It does not know
 walls, so a changed game could drive through a house beside the track, but not faster and not past a gate. Money stays in the
 player's browser, as in the rest of the game.

@@ -9,7 +9,7 @@ import type { Smoke } from "./movers";
 import { RickshawModel } from "./rickshaw-model";
 import { basis } from "./sky/road";
 
-export interface Friend { id: number; name: string; paint: string; vehicle: string; here: boolean; at: Shown | null }
+export interface Friend { id: number; name: string; paint: string; vehicle: string; here: boolean; at: Shown | null; /** In a derby, 0 to 100. */ health?: number }
 interface Body { model: RickshawModel; tag: Sprite; key: string; name: string; lean: number }
 const M = new Matrix4();
 
@@ -59,6 +59,10 @@ export class Friends {
       basis(M, { t: q.fwd, n: q.up, r: cross(q.fwd, q.up) }, q.p);
       root.matrix.copy(M);
       root.matrixWorldNeedsUpdate = true;
+      const h = f.health ?? 100;
+      b.model.wreck(Math.max(0, Math.min(1, (85 - h) / 85)));
+      // The worse it gets, the darker the smoke.
+      if (h < 60 && Math.random() < dt * (h <= 0 ? 16 : (60 - h) * 0.35)) this.smoke.emit(q.p[0] + q.fwd[0], q.p[1] + 1.1, q.p[2] + q.fwd[2], { vx: Math.random() - 0.5, vy: 1.6, vz: Math.random() - 0.5, size: 0.6, life: 1.3, grow: 2.4, color: h < 30 ? "#2b2730" : "#a8a0a0", alpha: 0.45 });
       b.lean += (Math.max(-0.3, Math.min(0.3, (-q.steer * q.speed) / 90)) - b.lean) * Math.min(1, dt * 7);
       b.model.body.rotation.z = b.lean * 0.8;
       b.model.update(dt, { forward: q.speed, steer: q.steer, braking: !!(q.flags & FLAG.brake), lean: b.lean, night, honk: false });

@@ -114,7 +114,8 @@ export class Chase {
     this.glide.t = 1;
   }
   /** Behind the rickshaw on roads that loop. In the air it looks where you fly, however often you turn over. */
-  sky(dt: number, at: V3, r: Rig, world: SkyWorld) {
+  /** `hem`: keeps the camera inside the walls of an arena. */
+  sky(dt: number, at: V3, r: Rig, world: SkyWorld, hem: ((p: V3) => V3) | null = null) {
     const c = this.camera, tall = c.aspect < 1, speed = Math.min(60, r.speed), way = unit(r.v, r.fwd);
     const goal = r.grounded ? unit(add(r.fwd, way, r.forward > 6 ? 0.9 : 0)) : way;
     const up: V3 = r.grounded && r.road ? r.road.n : [0, 1, 0];
@@ -129,6 +130,11 @@ export class Chase {
       if (Math.abs(q.u) > q.w + 0.6 || q.h > 0.9 || q.h < -3.2) return;
       p = add(p, q.n, q.h > -1.2 ? 0.9 - q.h : -3.2 - q.h);
     });
+    if (hem) {
+      const q = hem(p);
+      // Closer means higher, so the rickshaw does not hide everything.
+      p = add(q, [0, 1, 0], Math.min(2.5, Math.hypot(q[0] - p[0], q[2] - p[2]) * 0.4));
+    }
     this.shake *= Math.exp(-6 * dt);
     const rumble = this.calm ? 0 : Math.max(0, speed - 40) * 0.0016, j = () => (Math.random() - 0.5) * (this.shake + rumble);
     this.range(0.3, 7000);

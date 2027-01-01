@@ -123,7 +123,7 @@ export class SkyView {
     this.loot(run, kept, prefix);
     for (const m of run.layout.moving) this.obstacle(m, light);
     this.toyBox(run);
-    if (run.derby) {
+    if (run.derby || run.o.arena) {
       const m = new Mesh(stadium(run.layout.ribbons[0]!, light, this.low).build(), this.bright);
       m.frustumCulled = false;
       this.set.add(m);

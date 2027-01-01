@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { cleanCode, newCode, PROTOCOL, RATE, readMessage, type Course, type Mode, type Person, type ToClient, type ToServer } from "../src/net/protocol";
+import { cleanCode, isDerby, newCode, PROTOCOL, RATE, readMessage, type Course, type Mode, type Person, type ToClient, type ToServer } from "../src/net/protocol";
 import { Room, type Link } from "../src/net/room";
 
 const number = (name: string, or: number) => {
@@ -85,7 +85,7 @@ class Player implements Link {
         return this.enter(make(m.mode, m.course, m.open), now);
       case "quick":
         // The fullest room first, so people really meet.
-        return this.enter([...rooms.values()].filter((r) => r.inviting && r.mode === m.mode).sort((a, b) => b.size - a.size)[0] ?? make(m.mode, "chowk", true), now);
+        return this.enter([...rooms.values()].filter((r) => r.inviting && r.mode === m.mode && (m.mode === "roam" || isDerby(r.brief.course) === !!m.derby)).sort((a, b) => b.size - a.size)[0] ?? make(m.mode, m.derby ? "derby-mela" : "chowk", true), now);
       case "join": {
         const r = rooms.get(cleanCode(m.code));
         return r ? this.enter(r, now) : this.send({ t: "no", why: "There is no room with this code." });

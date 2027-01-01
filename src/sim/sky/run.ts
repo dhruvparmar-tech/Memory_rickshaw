@@ -55,6 +55,15 @@ export function movingAt(m: Moving, time: number): MovingNow {
   return { a: add(c, d, -m.reach), b: add(c, d, m.reach), v: [0, 0, 0] };
 }
 
+/** The point of an obstacle that is closest to `c`, and how fast that point moves. */
+export function nearest(m: Moving, c: V3, time: number): { at: V3; d: V3; far: number; speed: V3 } {
+  const q = movingAt(m, time), ab = sub(q.b, q.a), l2 = dot(ab, ab);
+  const k = l2 > 0 ? clamp(dot(sub(c, q.a), ab) / l2, 0, 1) : 0, at = add(q.a, ab, k), d = sub(c, at);
+  // The end of a bar moves faster than its middle.
+  const speed = m.kind === "spinner" ? mul(add(mul(m.at.r, Math.cos(time * m.rate + m.phase)), m.at.t, -Math.sin(time * m.rate + m.phase)), m.rate * (k * 2 - 1) * m.reach) : q.v;
+  return { at, d, far: len(d), speed };
+}
+
 export class SkyRun {
   readonly world: SkyWorld;
   readonly rig: Rig;
@@ -92,7 +101,7 @@ export class SkyRun {
   private strip = new Map<number, number>();
 
   /** `free`: no clock, no order of gates; the last light you touched is where you come back. */
-  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number; derby?: number; tough?: number; /** Place on the grid in an online race. */ slot?: number } = {}) {
+  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number; derby?: number; tough?: number; /** Place on the grid in an online race. */ slot?: number; /** An online derby with so many people: the server decides what hurts. */ arena?: number } = {}) {
     this.world = new SkyWorld(layout);
     this.rig = new Rig(this.world, o.size ?? 1);
     this.rng = new Rng(o.seed ?? Date.now());
@@ -102,7 +111,7 @@ export class SkyRun {
     this.checks = o.smash ?? this.gates.length;
     this.tumbles = (layout.toys ?? []).map(() => null);
     this.got = layout.coins.map(() => false);
-    const grid = o.slot === undefined ? this.world.at(start.ribbon, Math.max(4, start.s - 7)) : this.world.at(start.ribbon, Math.max(3, start.s - 5 - Math.floor(o.slot / 2) * 5), o.slot % 2 ? 3.4 : -3.4);
+    const grid = o.arena ? seat(layout, o.slot ?? 0, o.arena) : o.slot === undefined ? this.world.at(start.ribbon, Math.max(4, start.s - 7)) : this.world.at(start.ribbon, Math.max(3, start.s - 5 - Math.floor(o.slot / 2) * 5), o.slot % 2 ? 3.4 : -3.4);
     this.grid = grid;
     this.back = { f: grid, speed: 0 };
     this.rig.place(grid);
@@ -137,6 +146,7 @@ export class SkyRun {
 
   /** The server saw only so many gates: go on from there. */
   rewind(gates: number) {
+    if (this.o.arena) return this.respawn();
     const g = this.gates[gates - 1];
     this.passed = Math.min(gates, this.gates.length);
     this.back = g ? { f: g, speed: 20 } : { f: this.grid, speed: 0 };
@@ -175,11 +185,13 @@ export class SkyRun {
       this.falling();
       this.toys();
       if (this.derby) this.fight();
-      else if (this.o.limit && this.clock > this.o.limit && this.finished === null) {
+      else if (this.o.limit && !this.o.arena && this.clock > this.o.limit && this.finished === null) {
         this.over = true;
         this.events.push({ type: "lost" });
       }
     }
+    // Also a wreck stays inside.
+    if (this.o.arena) this.walls();
     this.race();
     this.book.step(STEP, (!rig.grounded && this.lost <= 0) || sliding);
   }
@@ -221,11 +233,7 @@ export class SkyRun {
     const rig = this.rig, c = rig.middle;
     for (const m of this.layout.moving) {
       if (Math.abs(m.at.p[0] - c[0]) > 18 || Math.abs(m.at.p[2] - c[2]) > 18 || Math.abs(m.at.p[1] - c[1]) > 14) continue;
-      const q = movingAt(m, this.time), ab = sub(q.b, q.a), l2 = dot(ab, ab);
-      const k = l2 > 0 ? clamp(dot(sub(c, q.a), ab) / l2, 0, 1) : 0, at = add(q.a, ab, k);
-      const d = sub(c, at), far = len(d), reach = m.r + 1.05 * rig.size;
-      // The end of a bar moves faster than its middle.
-      const speed = m.kind === "spinner" ? mul(add(mul(m.at.r, Math.cos(this.time * m.rate + m.phase)), m.at.t, -Math.sin(this.time * m.rate + m.phase)), m.rate * (k * 2 - 1) * m.reach) : q.v;
+      const { at, d, far, speed } = nearest(m, c, this.time), reach = m.r + 1.05 * rig.size;
       if (far < reach) {
         const flat = rig.road ? add(d, rig.road.n, -dot(d, rig.road.n)) : d;
         const n = unit(flat, mul(rig.fwd, -1)), force = rig.knock(n, reach - far, speed);
@@ -288,17 +296,20 @@ export class SkyRun {
     });
   }
 
-  private fight() {
-    const d = this.derby!;
-    d.step(this.clock);
-    // The walls of the arena are as high as the sky: nobody is thrown out.
-    const rib = this.layout.ribbons[0]!, c = frameAt(rib.nodes, rib.length / 2), w = c.w - 1, l = rib.length / 2 - 1;
-    for (const { rig } of d.all) for (const [axis, most] of [[c.r, w], [c.t, l]] as const) {
+  /** The walls of the arena are as high as the sky: nobody is thrown out. */
+  walls(rigs: readonly Rig[] = [this.rig]) {
+    const { c, sides } = arenaOf(this.layout);
+    for (const rig of rigs) for (const [axis, most] of sides) {
       const at = dot(sub(rig.p, c.p), axis), v = dot(rig.v, axis);
       if (Math.abs(at) <= most) continue;
       rig.p = add(rig.p, axis, Math.sign(at) * most - at);
       if (v * at > 0) rig.v = add(rig.v, axis, -v * 1.4);
     }
+  }
+  private fight() {
+    const d = this.derby!;
+    d.step(this.clock);
+    this.walls(d.all.map((f) => f.rig));
     for (const e of d.events.splice(0)) {
       this.events.push(e);
       if (e.type === "smack" && e.by === d.you && e.damage > 3) this.book.add("near", e.damage > 13 ? "Massive hit" : e.damage > 8 ? "Hard hit" : "Hit", e.damage * 22);
@@ -395,6 +406,13 @@ export class SkyRun {
 
 /* ------------------------------------------------------------------- robot */
 
+/** The middle of an arena, and how far it goes along both of its axes. */
+export function arenaOf(layout: Layout) {
+  const r = layout.ribbons[0]!, c = frameAt(r.nodes, r.length / 2);
+  return { c, sides: [[c.r, c.w - 1], [c.t, r.length / 2 - 1]] as const };
+}
+/** Where the people of an online derby stand: evenly in a big ring. */
+export const seat = (layout: Layout, slot: number, many: number): Frame => ring(layout, (slot / many) * Math.PI * 2 + Math.PI);
 /** A place on the edge of the arena, looking at its middle. */
 function ring(layout: Layout, a: number): Frame {
   const r = layout.ribbons[0]!, c = frameAt(r.nodes, r.length / 2), d = Math.min(c.w, r.length / 2) - 9, out: V3 = [Math.sin(a), 0, Math.cos(a)], t = mul(out, -1);

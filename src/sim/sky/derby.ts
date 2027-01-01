@@ -56,10 +56,33 @@ export type DerbyEvent =
   | { type: "wreck"; who: Fighter; by: Fighter | null };
 
 /** How much a hit hurts: fast is worse, and the side is softer than the nose. */
-export function damage(closing: number, victim: Rig, from: V3): number {
+export function damage(closing: number, victim: { fwd: V3 }, from: V3): number {
   const k = dot(from, victim.fwd);
   return clamp((closing - 5) * 0.5, 0, 14) * (k > 0.55 ? 0.45 : k < -0.55 ? 1.05 : 1.3);
 }
+
+/** As much of a rickshaw as a crash needs to know. */
+export interface Body { p: V3; fwd: V3; v: V3 }
+/** Do these two touch? `n` points from b to a. Two balls for every body: nose and tail. */
+export function touching(a: Body, b: Body): { depth: number; n: V3 } | null {
+  const d = sub(a.p, b.p);
+  if (len(d) > 5 || Math.abs(d[1]) > 2.2) return null;
+  let depth = 0, n: V3 = [0, 0, 1];
+  for (const p of [0.8, -0.8]) for (const q of [0.8, -0.8]) {
+    const e = sub(add(a.p, a.fwd, p), add(b.p, b.fwd, q)), flat = Math.hypot(e[0], e[2]), t = 1.75 - flat;
+    if (t > depth) [depth, n] = [t, unit([e[0], 0, e[2]], [1, 0, 0])];
+  }
+  return depth > 0 ? { depth, n } : null;
+}
+/** What a crash does: how fast they meet, how hard each is pushed along `n`, and how much it hurts. */
+export function crash(a: Body, b: Body, n: V3) {
+  const closing = -dot(sub(a.v, b.v), n), drivesA = Math.max(0, -dot(a.v, n)), drivesB = Math.max(0, dot(b.v, n));
+  // Who was driving into whom? That one is thrown less.
+  const share = (drivesB + 1) / (drivesA + drivesB + 2), push = Math.max(0, closing) * 1.55;
+  return { closing, pushA: push * share, pushB: push * (1 - share), hurtA: damage(closing, a, mul(n, -1)) * (0.45 + share), hurtB: damage(closing, b, n) * (1.45 - share) };
+}
+/** Slowest crash that hurts. */
+export const HARD = 5;
 
 export class Derby {
   readonly all: Fighter[] = [];
@@ -107,26 +130,17 @@ export class Derby {
     for (let i = 0; i < this.all.length; i++) for (let j = i + 1; j < this.all.length; j++) this.meet(this.all[i]!, this.all[j]!, time);
   }
   private meet(a: Fighter, b: Fighter, time: number) {
-    const d = sub(a.rig.p, b.rig.p), far = len(d);
-    if (far > 5 || Math.abs(d[1]) > 2.2) return;
-    let depth = 0, n: V3 = [0, 0, 1];
-    // Two balls for every body: nose and tail.
-    for (const p of [0.8, -0.8]) for (const q of [0.8, -0.8]) {
-      const e = sub(add(a.rig.p, a.rig.fwd, p), add(b.rig.p, b.rig.fwd, q)), flat = Math.hypot(e[0], e[2]), t = 1.75 - flat;
-      if (t > depth) [depth, n] = [t, unit([e[0], 0, e[2]], [1, 0, 0])];
-    }
-    if (depth <= 0) return;
-    const closing = -dot(sub(a.rig.v, b.rig.v), n), va = a.rig.v, vb = b.rig.v;
+    const t = touching(a.rig, b.rig);
+    if (!t) return;
+    const { depth, n } = t, { closing, pushA, pushB, hurtA: da, hurtB: db } = crash(a.rig, b.rig, n);
     a.rig.p = add(a.rig.p, n, depth / 2);
     b.rig.p = add(b.rig.p, n, -depth / 2);
     if (closing <= 0) return;
-    // Who was driving into whom? That one is thrown less.
-    const drivesA = Math.max(0, -dot(va, n)), drivesB = Math.max(0, dot(vb, n)), share = (drivesB + 1) / (drivesA + drivesB + 2), push = closing * 1.55;
-    a.rig.v = add(va, n, push * share);
-    b.rig.v = add(vb, n, -push * (1 - share));
-    if (closing < 5 || a.rest > 0 || b.rest > 0) return;
+    a.rig.v = add(a.rig.v, n, pushA);
+    b.rig.v = add(b.rig.v, n, -pushB);
+    if (closing < HARD || a.rest > 0 || b.rest > 0) return;
     a.rest = b.rest = 0.35;
-    const da = damage(closing, a.rig, mul(n, -1)) * (0.45 + share), db = damage(closing, b.rig, n) * (1.45 - share), at = add(add(b.rig.p, n, 0.9), [0, 1, 0], 0.7);
+    const at = add(add(b.rig.p, n, 0.9), [0, 1, 0], 0.7);
     if (closing > 15) {
       const loser = da > db ? a : b;
       loser.rig.toss([0, clamp(closing * 0.22, 2, 7), 0], this.rng.range(-3.5, 3.5));

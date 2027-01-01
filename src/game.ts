@@ -33,7 +33,7 @@ import { barrierAt, districtAt, DISTRICTS, inTown, Land, RAIL, trainAt } from ".
 import { Country } from "./render/country";
 import { Friends } from "./render/friends";
 import { Online, SERVER } from "./online";
-import { cleanCode, FLAG, isSky, type Course, type Result as Placed } from "./net/protocol";
+import { cleanCode, FLAG, isDerby, isSky, type Course, type Result as Placed } from "./net/protocol";
 import { CITY_COIN, cityCoins } from "./sim/coins";
 import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, type Cup, type CupId, type PartId, type RaceEvent } from "./sim/race";
 import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules, type Tune } from "./sim/rickshaw";
@@ -233,6 +233,13 @@ export class Game {
       },
       end: (list, match) => this.onlineEnd(list, match),
       horn: (at) => Math.hypot(at[0] - this.chase.camera.position.x, at[2] - this.chase.camera.position.z) < 90 && this.sound.horn("bulb"),
+      bang: (at, force, mine) => this.sky.run && this.sky.bang(at, force, mine),
+      wreck: (at, name, mine, byMe) => {
+        if (!this.sky.run) return;
+        this.sky.boom(mine ? this.sky.run.rig.p : at ?? this.sky.run.rig.p, mine);
+        if (mine) this.hud.say("You are out! Watch how it ends.", 5);
+        else this.hud.chapter(byMe ? "You wrecked" : "Out", name);
+      },
       say: (text) => this.hud.say(text, 3),
       closed: (why) => this.onlineClosed(why),
     });
@@ -328,6 +335,8 @@ export class Game {
     on("open-online-1", () => this.openOnline());
     this.hud.show("open-online-1", !!SERVER);
     on("on-race", () => this.online.go({ t: "quick", mode: "race" }));
+    on("on-derby", () => this.online.go({ t: "quick", mode: "race", derby: true }));
+    on("on-make-derby", () => this.online.go({ t: "make", mode: "race", course: "derby-mela", open: false }));
     on("on-roam", () => this.online.go({ t: "quick", mode: "roam" }));
     on("on-make-race", () => this.online.go({ t: "make", mode: "race", course: "chowk", open: false }));
     on("on-make-roam", () => this.online.go({ t: "make", mode: "roam", course: "chowk", open: false }));
@@ -840,7 +849,7 @@ export class Game {
     this.online.door(false);
     this.placed = false;
     this.endSky();
-    if (isSky(course)) await this.climb(course as SkyLevelId, PLAIN, slot);
+    if (isSky(course)) await this.climb(course as SkyLevelId, PLAIN, slot, isDerby(course) ? others.length + 1 : 0);
     else this.begin(CUPS.find((c) => c.id === course)!, { ...ORDINARY }, undefined, { slot, others });
     // Somebody may have left while the road was being built.
     if (!this.online.racing) return;
@@ -1078,7 +1087,7 @@ export class Game {
     this.remember(`sky:${place}`);
     await this.climb(place, skyTune(s.vehicle, s.tune));
   }
-  private async climb(place: Place, tune: SkyTune, slot?: number) {
+  private async climb(place: Place, tune: SkyTune, slot?: number, arena = 0) {
     const s = this.save;
     this.ending = null;
     this.jobs.stop();
@@ -1095,7 +1104,7 @@ export class Game {
     await soft();
     this.markers.update(0, this.rides, { x: 0, y: 0, z: 0, heading: 0, speed: 0 }, false, false, { x: 0, z: 0 });
     this.skids.mesh.visible = this.cityCoins.visible = false;
-    await this.sky.open(place, tune, s.sky.flowers, s.sky.tasks, soft, slot);
+    await this.sky.open(place, tune, s.sky.flowers, s.sky.tasks, soft, slot, arena);
     if (slot !== undefined && !this.online.racing) return this.endSky();
     this.hud.label("wait-text", "One moment…");
     this.beginSky();
@@ -1720,6 +1729,7 @@ export class Game {
         run.time = this.online.clock + 3.4;
       }
       this.sky.step(this.mode === "play" ? raw : IDLE);
+      if (this.online.fighting) this.online.fight(run);
       if (this.sky.slot !== undefined && run.clock > -1) this.online.pose(run.rig.p, run.rig.fwd, run.rig.up, run.rig.speed, run.rig.steer, (run.rig.turbo > 0 || run.rig.burning ? FLAG.boost : 0) | (run.rig.drifting ? FLAG.slide : 0) | (run.rig.grounded ? 0 : FLAG.air), run.passed);
       this.traffic.step(STEP, { x: 9999, y: 0, z: 9999, speed: 0 });
       this.keep(STEP);
@@ -2140,6 +2150,7 @@ export class Game {
     this.sound.around(0, 0);
     this.hud.air("");
     sky.draw(dt, k, this.input.read(), over, still);
+    if (this.online.fighting && !still) sky.brawl(this.online.healths(), dt);
     if (!still) {
       this.movers.update(this.time, dt, { x: 0, z: 0, dx: 0, dz: 0, far: this.small ? 0 : 400 });
       this.movers.puffs.update(dt);

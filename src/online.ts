@@ -1,8 +1,11 @@
 /** Playing with other people: joins the connection in net/, their rickshaws in render/friends.ts and the screens. */
 import { Net, type NetEvent, type NetState } from "./net/client";
-import { cleanName, courseOf, packPose, type Course, type Person, type Pose, type Result, type RoomInfo, type ToServer } from "./net/protocol";
+import { Brawl } from "./net/brawl";
+import { cleanName, courseOf, isDerby, packPose, type Course, type Person, type Pose, type Result, type RoomInfo, type ToServer } from "./net/protocol";
 import type { Friend, Friends } from "./render/friends";
 import { Rickshaw } from "./sim/rickshaw";
+import type { SkyRun } from "./sim/sky/run";
+import type { V3 } from "./sim/sky/vec";
 
 /** Where the server is. Without an address there is no multiplayer button: see server/README.md. */
 export const SERVER: string = import.meta.env.VITE_SERVER_URL || (import.meta.env.DEV ? "ws://localhost:8787" : "");
@@ -21,10 +24,13 @@ export interface OnlineHost {
   home(id: number, name: string, time: number): void;
   end(list: readonly Result[], match: string): void;
   horn(at: readonly [number, number, number]): void;
+  /** Derby: a crash that I see or feel, and somebody who is out. */
+  bang(at: V3, force: number, mine: boolean): void;
+  wreck(at: V3 | null, name: string, mine: boolean, byMe: boolean): void;
   say(text: string): void;
   closed(why: string): void;
 }
-export interface Match { id: string; course: Course; at: number; times: Map<number, number>; /** Is my race already on the screen? */ ready: boolean; fix: number | null }
+export interface Match { id: string; course: Course; at: number; times: Map<number, number>; /** Is my race already on the screen? */ ready: boolean; fix: number | null; brawl: Brawl | null; out: boolean }
 
 export class Online {
   private net: Net | null = null;
@@ -113,7 +119,7 @@ export class Online {
         // After a broken line the server tells us again about the race we are in.
         if (this.match?.id === e.match) return;
         const room = this.room!, others = e.grid.filter((id) => id !== this.me).map((id) => ({ id, name: room.seats.find((s) => s.id === id)?.name ?? "?" }));
-        this.match = { id: e.match, course: e.course, at: e.at, times: new Map(), ready: false, fix: null };
+        this.match = { id: e.match, course: e.course, at: e.at, times: new Map(), ready: false, fix: null, brawl: isDerby(e.course) ? new Brawl() : null, out: false };
         return this.host.race(e.course, e.grid.indexOf(this.me), others);
       }
       case "fix":
@@ -135,6 +141,13 @@ export class Online {
         const q = this.net!.where(e.id);
         if (q) this.host.horn(q.p);
         return;
+      }
+      case "smack":
+        return this.smack(e);
+      case "wreck": {
+        const mine = e.id === this.me, m = this.match;
+        if (mine && m) m.out = true;
+        return this.host.wreck(this.net!.where(e.id)?.p ?? null, this.room?.seats.find((s) => s.id === e.id)?.name ?? "?", mine, e.by === this.me);
       }
       case "no":
         this.note = e.why;
@@ -169,11 +182,47 @@ export class Online {
     if (this.roaming || this.match) this.net?.pose((): Pose => packPose(p, fwd, up, speed, steer, flags), gates);
   }
 
+  /* ------------------------------------------------------------------- derby */
+
+  private run: SkyRun | null = null;
+  get fighting() {
+    return !!this.match?.brawl;
+  }
+  /** Call after every step of a derby. */
+  fight(run: SkyRun) {
+    const m = this.match;
+    this.run = run;
+    if (!m?.brawl || run.clock < 0) return;
+    if (m.out) run.over = true;
+    else for (const r of m.brawl.touch(run.rig, this.friends(), performance.now())) {
+      this.send({ t: "ram", id: r.id, c: Math.round(this.net!.now), n: r.n });
+      this.host.bang(r.at, r.force, true);
+    }
+    run.walls();
+  }
+  private smack(e: Extract<NetEvent, { type: "smack" }>) {
+    const m = this.match, run = this.run;
+    if (!m?.brawl || !m.ready || !run) return;
+    // My own crash was on the screen already, when it happened.
+    if (e.a === this.me) return;
+    if (e.b === this.me) {
+      if (m.brawl.struck(run.rig, e.a, e.n, e.push, e.f, e.d[1] > e.d[0], performance.now())) this.host.bang(run.rig.p, e.f, true);
+      return;
+    }
+    const q = this.net!.where(e.a);
+    if (q) this.host.bang(q.p, e.f, false);
+  }
+  /** Me first, then the others. */
+  healths() {
+    const all = (this.room?.seats ?? []).filter((s) => s.racing), of = (id: number) => this.net?.done.get(id) ?? 100;
+    return [...all.filter((s) => s.id === this.me), ...all.filter((s) => s.id !== this.me)].map((s) => ({ name: s.id === this.me ? "You" : s.name, health: of(s.id), me: s.id === this.me }));
+  }
+
   /** The others, where they should be drawn now. */
   friends(): Friend[] {
     const room = this.room;
     if (!room || (!this.match && room.mode === "race")) return [];
-    return room.seats.filter((s) => s.id !== this.me && (room.mode === "roam" || s.racing)).map((s) => ({ ...s, at: this.net!.where(s.id) }));
+    return room.seats.filter((s) => s.id !== this.me && (room.mode === "roam" || s.racing)).map((s) => ({ ...s, at: this.net!.where(s.id), health: this.fighting ? this.done(s.id) || (this.net!.done.has(s.id) ? 0 : 100) : undefined }));
   }
   /** Others are solid, but soft: only I am pushed, they feel it on their own screen. */
   push(p: Rickshaw, hit: (force: number, x: number, z: number) => void) {

@@ -125,6 +125,39 @@ describe("the real server", () => {
     expect(list[1]!.time!).toBeGreaterThan(run.finished! / 1.35);
   }, 60_000);
 
+  it("has separate public rooms for crashing and racing, and tells both about a crash", async () => {
+    const a = make("Hari"), b = make("Indu"), c = make("Jaya");
+    c.open({ t: "quick", mode: "race" });
+    await until(() => c.net.room);
+    a.open({ t: "quick", mode: "race", derby: true });
+    await until(() => a.net.room);
+    b.open({ t: "quick", mode: "race", derby: true });
+    await until(() => b.net.room?.seats.length === 2);
+    expect(a.net.room!.course).toBe("derby-mela");
+    expect(c.net.room!.code).not.toBe(a.net.room!.code);
+    a.net.send({ t: "ready", on: true });
+    b.net.send({ t: "ready", on: true });
+    await until(() => a.find("start") && b.find("start"));
+    const go = a.find("start")!.at, place = (x: number) => () => packPose([x, 300, 0], [1, 0, 0], [0, 1, 0], 20, 0, 0);
+    for (let x = -24; x < -2.6; await wait(5)) {
+      // Hari comes at 20 metres a second, Indu stands across the way.
+      x = Math.min(-2.5, -24 + Math.max(0, (a.net.now - go) / 1000) * 20);
+      a.net.pose(place(x));
+      b.net.pose(() => packPose([0, 300, 0], [0, 0, 1], [0, 1, 0], 0, 0, 0));
+    }
+    a.net.send({ t: "ram", id: b.net.me, c: Math.round(a.net.now), n: [-1, 0] });
+    await until(() => a.find("smack") && b.find("smack"));
+    expect(b.find("smack")).toEqual(a.find("smack"));
+    expect(b.find("smack")!.d[1]).toBeGreaterThan(5);
+    await until(() => (a.net.done.get(b.net.me) ?? 100) < 96);
+    expect(a.net.done.get(b.net.me)).toBe(b.net.done.get(b.net.me));
+    // Whoever goes home has lost, and the other one gets the prize.
+    b.net.leave();
+    await until(() => a.find("end"));
+    expect(a.find("end")!.list.map((r) => [r.name, r.place, r.prize, r.time === null])).toEqual([["Hari", 1, 120, false], ["Indu", 2, 0, true]]);
+    for (const q of [a, c]) q.net.leave();
+  }, 20_000);
+
   it("closes the line for somebody who sends rubbish", async () => {
     const ws = new WebSocket(URL);
     let code = 0;

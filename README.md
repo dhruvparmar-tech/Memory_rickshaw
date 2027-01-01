@@ -49,7 +49,7 @@ Flips, rolls, long jumps, drifts, close calls and perfect landings go into a com
 
 ## Multiplayer
 
-Up to six real people in a room: races in the city, over the roofs and in the sky, or just driving around together. Nobody is ever replaced by a computer driver. It needs the small server in `server/`, which decides progress, times and places.
+Up to six real people in a room: races in the city, over the roofs and in the sky, a destruction derby, or just driving around together. Nobody is ever replaced by a computer driver. It needs the small server in `server/`, which decides progress, times and places.
 
 ```bash
 npm run server

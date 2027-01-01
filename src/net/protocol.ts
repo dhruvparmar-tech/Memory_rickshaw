@@ -4,10 +4,11 @@
  */
 import { CUPS } from "../sim/race";
 import { LEVELS, type SkyLevelId } from "../sim/sky/levels";
+import { DERBIES } from "../sim/sky/derby";
 import { ROOFS } from "../sim/sky/roofs";
 import type { CupId } from "../sim/race";
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 /** Players in one room. */
 export const SEATS = 6;
 /** Positions per second. */
@@ -19,13 +20,15 @@ export const LEAD = 4.5;
 
 export type Mode = "roam" | "race";
 export type Course = CupId | SkyLevelId;
-/** Everything that can be raced online: the cups, the sky levels and the rooftops. */
+/** Everything that can be played online: the cups, the sky levels, the rooftops and the derby arenas. */
 export const COURSES: readonly { id: Course; name: string; group: string; sky: boolean }[] = [
   ...CUPS.map((c) => ({ id: c.id, name: c.name, group: "City", sky: false })),
   ...ROOFS.map((l) => ({ id: l.id, name: l.name, group: "Rooftops", sky: true })),
   ...LEVELS.map((l) => ({ id: l.id, name: l.name, group: "Sky", sky: true })),
+  ...DERBIES.map((l) => ({ id: l.id, name: l.name, group: "Derby", sky: true })),
 ];
 export const courseOf = (id: string) => COURSES.find((c) => c.id === id);
+export const isDerby = (id: string) => courseOf(id)?.group === "Derby";
 export const isSky = (id: string) => !!courseOf(id)?.sky;
 /** Money for a place, if at least two people started. The server decides the place. */
 export const PRIZES = [120, 70, 40] as const;
@@ -37,12 +40,13 @@ export const FLAG = { boost: 1, slide: 2, brake: 4, air: 8 } as const;
 export interface Person { name: string; paint: string; vehicle: string }
 export interface Seat extends Person { id: number; ready: boolean; /** False while the connection is lost. */ here: boolean; /** Drives in the race that is running. */ racing: boolean }
 export interface RoomInfo { code: string; open: boolean; mode: Mode; course: Course; state: "lobby" | "race"; host: number; seats: Seat[] }
-export interface Result { id: number; name: string; place: number; /** Seconds, or null when somebody did not finish. */ time: number | null; prize: number }
+export interface Result { id: number; name: string; place: number; /** Seconds, or null when somebody did not finish. In a derby: how long they lasted. */ time: number | null; prize: number; derby?: { health: number; dealt: number; wrecks: number } }
 
 export type ToServer =
   | { t: "hi"; v: number; who: Person }
   | { t: "make"; mode: Mode; course: Course; open: boolean }
-  | { t: "quick"; mode: Mode }
+  /** `derby`: a room that is going to crash, not race. */
+  | { t: "quick"; mode: Mode; derby?: boolean }
   | { t: "join"; code: string }
   /** After a lost connection: take the old seat again. */
   | { t: "again"; code: string; key: string }
@@ -52,6 +56,8 @@ export type ToServer =
   | { t: "p"; c: number; e: number; g: number; p: Pose }
   /** I was put back on the road. */
   | { t: "back"; e: number }
+  /** Derby: I drove into `id`. `n`: flat direction from them to me. The server looks up where both really were. */
+  | { t: "ram"; id: number; c: number; n: [x: number, z: number] }
   | { t: "horn" }
   | { t: "ping"; c: number }
   | { t: "bye" };
@@ -61,7 +67,10 @@ export type ToClient =
   | { t: "room"; room: RoomInfo }
   /** `at`: server time of "go". `grid`: who stands where. */
   | { t: "start"; at: number; course: Course; match: string; grid: number[] }
-  /** `n`: server time. Every row: id, progress, age of the pose in ms, pose. */
+  /** Derby: `a` drove into `b` (0: into a drum or beam) at speed `f`. `n` points from b to a, `push` is for b, `d` is the damage of both. */
+  | { t: "smack"; a: number; b: number; f: number; n: [x: number, z: number]; push: number; d: [a: number, b: number] }
+  | { t: "wreck"; id: number; by: number }
+  /** `n`: server time. Every row: id, progress (in a derby: health), age of the pose in ms, pose. */
   | { t: "s"; n: number; r: [id: number, done: number, stamp: number, pose: Pose][] }
   | { t: "fix"; e: number; done: number }
   | { t: "done"; id: number; time: number }
@@ -105,7 +114,7 @@ export function readMessage(text: string): ToServer | null {
       return num(m.v) ? { t: "hi", v: m.v, who: { name: cleanName(w.name), paint: word(w.paint), vehicle: word(w.vehicle) } } : null;
     }
     case "make": return mode && course ? { t: "make", mode, course, open: m.open === true } : null;
-    case "quick": return mode ? { t: "quick", mode } : null;
+    case "quick": return mode ? { t: "quick", mode, derby: m.derby === true } : null;
     case "join": return { t: "join", code: cleanCode(m.code) };
     case "again": return typeof m.key === "string" && m.key.length < 80 ? { t: "again", code: cleanCode(m.code), key: m.key } : null;
     case "ready": return { t: "ready", on: m.on === true };
@@ -115,6 +124,10 @@ export function readMessage(text: string): ToServer | null {
       return p && num(m.c) && whole(m.e, 1e6) && whole(m.g, 1e4) ? { t: "p", c: m.c, e: m.e, g: m.g, p } : null;
     }
     case "back": return whole(m.e, 1e6) ? { t: "back", e: m.e } : null;
+    case "ram": {
+      const n = m.n;
+      return whole(m.id, 1e6) && num(m.c) && Array.isArray(n) && n.length === 2 && n.every(num) && Math.abs(Math.hypot(n[0], n[1]) - 1) < 0.05 ? { t: "ram", id: m.id, c: m.c, n: [n[0], n[1]] } : null;
+    }
     case "horn": return { t: "horn" };
     case "ping": return num(m.c) ? { t: "ping", c: m.c } : null;
     case "bye": return { t: "bye" };

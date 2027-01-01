@@ -17,7 +17,7 @@ import { clamp, STEP } from "./sim/rickshaw";
 import { levelOf, type SkyLevel, type SkyLevelId } from "./sim/sky/levels";
 import { drawPark, PARK_TASKS, SQUARES, TASK_TIME, type ParkTask } from "./sim/sky/park";
 import { SKY, type SkyInput, type SkyTune } from "./sim/sky/rig";
-import { COUNTDOWN, SkyRun, type RunEvent } from "./sim/sky/run";
+import { arenaOf, COUNTDOWN, SkyRun, type RunEvent } from "./sim/sky/run";
 import { turns } from "./sim/stunts";
 import { add, dot, len, lerp, mul, sub, unit, type V3 } from "./sim/sky/vec";
 import type { Hud } from "./ui/hud";
@@ -66,6 +66,8 @@ export class SkyMode {
   tough = 0;
   /** My place on the grid of an online race, or undefined. Then there are no rivals and no ghost: the others are real. */
   slot: number | undefined;
+  /** How many take part in an online derby, or 0. */
+  arena = 0;
 
   constructor(
     private readonly stage: Stage, private readonly chase: Chase, private readonly model: RickshawModel, private readonly movers: Movers,
@@ -81,9 +83,10 @@ export class SkyMode {
   }
 
   /** Build a place. The first visit also builds the land, so the caller shows a waiting screen. */
-  async open(place: Place, tune: SkyTune, kept: readonly string[], done: readonly string[], soft: () => Promise<void>, slot?: number) {
+  async open(place: Place, tune: SkyTune, kept: readonly string[], done: readonly string[], soft: () => Promise<void>, slot?: number, many = 0) {
     this.place = place;
     this.slot = slot;
+    this.arena = many;
     this.level = place === "park" ? null : levelOf(place);
     this.tune = tune;
     this.done = [...done];
@@ -106,7 +109,7 @@ export class SkyMode {
   }
   private fresh(layout: ConstructorParameters<typeof SkyRun>[0], tune: SkyTune) {
     const l = this.level;
-    return new SkyRun(layout, tune, !l, { slot: this.slot, rivals: this.slot === undefined ? l?.rivals : 0, size: l?.size, smash: l?.smash, limit: l?.limit, derby: l?.derby, tough: this.tough });
+    return new SkyRun(layout, tune, !l, { slot: this.slot, rivals: this.slot === undefined ? l?.rivals : 0, size: l?.size, smash: l?.smash, limit: l?.limit, arena: this.arena || undefined, derby: this.arena ? undefined : l?.derby, tough: this.tough });
   }
   private start() {
     const run = this.run!;
@@ -304,6 +307,31 @@ export class SkyMode {
     }
   }
 
+  /** A crash in an online derby. `mine`: I am in it. */
+  bang(at: V3, force: number, mine: boolean) {
+    const k = Math.min(1, force / 32);
+    if (mine) {
+      this.sound.crash(6 + force * 0.5);
+      this.chase.kick(0.08 + k * 0.4);
+      this.leanV += (Math.random() - 0.5) * 9 * k;
+    } else if (len(sub(at, this.run!.rig.p)) < 40) this.sound.crash(4);
+    this.sparks(at, 8 + Math.round(k * 26));
+  }
+  boom(p: V3, mine: boolean) {
+    this.sound.boom(mine ? 2 : 14);
+    this.chase.kick(mine ? 0.5 : 0.2);
+    this.burst(p, ["#ff8a1c", "#ffd23f"], 46);
+    for (let n = 0; n < 16; n++) this.movers.smoke.emit(p[0], p[1] + 1, p[2], { vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 4, vz: (Math.random() - 0.5) * 6, size: 1.6, life: 2, grow: 2, color: "#2b2730", alpha: 0.6 });
+  }
+  /** Everybody's health in an online derby, me first. Broken rickshaws look and drive like it. */
+  brawl(list: readonly { name: string; health: number; me: boolean }[], dt: number) {
+    const run = this.run!, mine = list[0]?.health ?? 100, r = run.rig;
+    this.hud.health(list.map((f) => ({ ...f, out: f.health <= 0 })), Math.max(0, (this.level!.limit ?? 90) - Math.max(0, run.clock)));
+    this.model.wreck(clamp((85 - mine) / 85, 0, 1));
+    if (mine < 60 && Math.random() < dt * (mine <= 0 ? 16 : (60 - mine) * 0.35)) this.movers.smoke.emit(r.p[0] + r.fwd[0], r.p[1] + 1.1, r.p[2] + r.fwd[2], { vx: Math.random() - 0.5, vy: 1.6, vz: Math.random() - 0.5, size: 0.6, life: 1.3, grow: 2.4, color: mine < 30 ? "#2b2730" : "#a8a0a0", alpha: 0.45 });
+    if (r.grounded && mine > 0 && mine < 45) r.v = mul(r.v, 1 - ((45 - mine) / 45) * 0.0045 * dt * 60);
+  }
+
   /* -------------------------------------------------------------- open park */
 
   private park() {
@@ -419,9 +447,18 @@ export class SkyMode {
     if (over) this.chase.around(dt, at, r.size);
     else if (run.clock < 0 && !this.chase.calm) this.chase.intro((run.clock + COUNTDOWN) / (COUNTDOWN - 1), at, fwd, up, 7000, r.size);
     else if (first) this.chase.drive(dt, this.seat, { x: at[0], y: at[1], z: at[2], heading: Math.atan2(fwd[0], fwd[2]) }, { speed: r.speed, rush: r.burning || r.turbo > 0, steer: r.grounded ? r.steer : 0 }, true);
-    else this.chase.sky(dt, at, r, run.world);
+    else this.chase.sky(dt, at, r, run.world, run.derby || this.arena ? (p) => this.hem(p) : null);
     this.view.update(dt, run, at);
     this.sound.drive({ speed: Math.min(42, r.speed), throttle: input.throttle, slide: Math.abs(r.slide), grounded: r.grounded, boost: r.turbo > 0 || r.burning, nitro: r.burning, braking: input.throttle < 0 });
+  }
+  /** Inside the walls of the arena, in front of the crowd. */
+  private hem(p: V3): V3 {
+    const { c, sides } = arenaOf(this.run!.layout);
+    for (const [axis, most] of sides) {
+      const u = dot(sub(p, c.p), axis);
+      if (Math.abs(u) > most + 0.4) p = add(p, axis, Math.sign(u) * (most + 0.4) - u);
+    }
+    return p;
   }
   /** Rivals and the ghost. */
   private others(dt: number, k: number, run: SkyRun) {

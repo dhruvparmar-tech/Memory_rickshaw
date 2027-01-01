@@ -1,5 +1,7 @@
 /** One room on the server: who is in it, who is ready, and the race. No sockets here, so it can be tested without a network. */
-import { GRACE, LEAD, PRIZES, RATE, SEATS, type Course, type Mode, type Person, type Pose, type Result, type RoomInfo, type ToClient, type ToServer } from "./protocol";
+import { GRACE, isDerby, LEAD, PRIZES, RATE, SEATS, type Course, type Mode, type Person, type Pose, type Result, type RoomInfo, type ToClient, type ToServer } from "./protocol";
+import type { DerbyId } from "../sim/sky/levels";
+import { Arena } from "./arena";
 import { judgeFor, Purse, type Judge, type Standing } from "./referee";
 
 export interface Link { send(m: ToClient): void }
@@ -33,6 +35,7 @@ export class Room {
   private state: "lobby" | "race" = "lobby";
   private next = 1;
   private judge: Judge | null = null;
+  private arena: Arena | null = null;
   private start = 0;
   private match = "";
   private firstHome = 0;
@@ -140,6 +143,9 @@ export class Room {
       case "back":
         this.putBack(me, m.e);
         return true;
+      case "ram":
+        if (this.arena && me.racing && now >= this.start) this.show(this.arena.ram(id, m.id, Math.min(now, Math.max(now - LATE, m.c)), m.n, now));
+        return true;
       case "p":
         return this.position(me, m, now);
       default:
@@ -150,6 +156,10 @@ export class Room {
   private putBack(me: Member, epoch: number) {
     me.epoch = Math.max(me.epoch, epoch);
     this.judge?.place(me.standing);
+    if (this.arena) {
+      me.standing.at = this.arena.home(me.id);
+      this.arena.forget(me.id);
+    }
     me.pose = null;
   }
   private fix(me: Member) {
@@ -178,6 +188,15 @@ export class Room {
     const before = Math.min(stamp, Math.max(me.stamp, this.start));
     me.pose = m.p;
     me.stamp = Math.max(me.stamp, stamp);
+    if (this.arena) {
+      me.standing.at = [m.p[0], m.p[1], m.p[2]];
+      if (!this.arena.inside(me.standing.at)) {
+        this.fix(me);
+        return ++me.odd < 25;
+      }
+      this.show(this.arena.pose(me.id, me.stamp, m.p, now >= this.start ? (me.stamp - this.start) / 1000 : null));
+      return true;
+    }
     // Before "go" nobody gets anywhere.
     if (now < this.start) return true;
     const home = this.judge!.move(me.standing, m.p);
@@ -192,8 +211,9 @@ export class Room {
   private maybeStart(now: number) {
     if (this.mode !== "race" || this.state !== "lobby" || this.members.length < 2 || !this.members.every((m) => m.ready && m.link)) return;
     this.state = "race";
-    this.judge = judgeFor(this.course);
     this.start = now + LEAD * 1000;
+    this.arena = isDerby(this.course) ? new Arena(this.course as DerbyId, this.members.map((m) => m.id), this.start) : null;
+    this.judge = judgeFor(this.course);
     this.match = this.newKey().slice(0, 12);
     this.firstHome = 0;
     this.starters = [...this.members];
@@ -205,6 +225,7 @@ export class Room {
       m.stamp = m.ahead = m.odd = 0;
       m.epoch++;
       m.standing = this.judge!.begin(i);
+      if (this.arena) m.standing.at = this.arena.home(m.id);
       m.purse = new Purse(this.judge!.limit, now);
     });
     this.tell();
@@ -217,13 +238,30 @@ export class Room {
     this.all({ t: "done", id: me.id, time: me.time });
     this.maybeEnd(now);
   }
+  /** Tell everybody about crashes and wrecks. */
+  private show(list: readonly ToClient[]) {
+    for (const m of list) this.all(m);
+  }
   private maybeEnd(now: number) {
     if (this.state !== "race") return;
+    if (this.arena) {
+      const a = this.arena;
+      for (const m of this.starters) if (!this.members.includes(m)) this.show(a.quit(m.id, now));
+      if (!a.over(now)) return;
+      return this.finish(a.order().map((f, i) => {
+        const m = this.starters.find((q) => q.id === f.id)!, stayed = this.members.includes(m);
+        return { id: f.id, name: m.name, place: i + 1, time: stayed ? Math.round(a.lasted(f, now) * 10) / 10 : null, prize: stayed ? PRIZES[i] ?? 0 : 0, derby: { health: Math.ceil(f.health), dealt: Math.round(f.dealt), wrecks: f.wrecks } };
+      }));
+    }
     const busy = this.starters.some((m) => m.time === null && this.members.includes(m));
     if (busy && !(this.firstHome && now - this.firstHome > TAIL * 1000) && now - this.start < LONGEST * 1000) return;
     const order = [...this.starters].sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.standing.done - a.standing.done);
     const list: Result[] = order.map((m, i) => ({ id: m.id, name: m.name, place: i + 1, time: m.time, prize: m.time !== null && this.starters.length > 1 ? PRIZES[i] ?? 0 : 0 }));
+    this.finish(list);
+  }
+  private finish(list: Result[]) {
     this.state = "lobby";
+    this.arena = null;
     for (const m of this.members) m.racing = m.ready = false;
     this.starters = [];
     this.judge = null;
@@ -241,7 +279,7 @@ export class Room {
     }
     if (now - this.sent < 1000 / RATE - 2 || (this.mode === "race" && this.state !== "race")) return;
     this.sent = now;
-    const r = this.members.filter((m) => m.pose).map((m): [number, number, number, Pose] => [m.id, Math.round(m.standing.done * 10) / 10, Math.round(m.stamp), m.pose!]);
+    const r = this.members.filter((m) => m.pose).map((m): [number, number, number, Pose] => [m.id, this.arena ? Math.ceil(this.arena.health(m.id)) : Math.round(m.standing.done * 10) / 10, Math.round(m.stamp), m.pose!]);
     if (r.length) this.all({ t: "s", n: now, r });
   }
   private tell() {

@@ -54,7 +54,7 @@ describe("the referee", () => {
   }, 60_000);
 
   it("agrees with an honest run on every rooftop and sky level", () => {
-    for (const c of COURSES.filter((q) => q.sky)) {
+    for (const c of COURSES.filter((q) => q.sky && q.group !== "Derby")) {
       const run = new SkyRun(levelOf(c.id as SkyLevelId).draw(), PLAIN, false, { seed: 1 }), judge = judgeFor(c.id), s = judge.begin(0), purse = new Purse(judge.limit, 0);
       let time: number | null = null, last = 0, ms = 0;
       for (let i = 0; i < 60 * 200 && time === null; i++) {

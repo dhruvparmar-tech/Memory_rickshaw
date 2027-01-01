@@ -12,6 +12,9 @@ export type NetEvent =
   | { type: "done"; id: number; time: number }
   | { type: "end"; match: string; list: Result[] }
   | { type: "horn"; id: number }
+  /** Derby: a crash, as the server saw it, and the end of somebody. */
+  | { type: "smack"; a: number; b: number; f: number; n: [x: number, z: number]; push: number; d: [a: number, b: number] }
+  | { type: "wreck"; id: number; by: number }
   /** Something did not work, in words for people. */
   | { type: "no"; why: string }
   /** Out of the room, and not coming back. */
@@ -207,6 +210,10 @@ export class Net {
         return this.tell({ type: "end", match: m.match, list: m.list });
       case "horn":
         return this.tell({ type: "horn", id: m.id });
+      case "smack":
+        return this.tell({ type: "smack", a: m.a, b: m.b, f: m.f, n: m.n, push: m.push, d: m.d });
+      case "wreck":
+        return this.tell({ type: "wreck", id: m.id, by: m.by });
       case "no":
         // While coming back, "no" means the seat is gone.
         if (this.state === "lost") return this.failed(m.why);

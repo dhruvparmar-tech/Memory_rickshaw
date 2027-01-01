@@ -7,7 +7,7 @@ import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "..
 import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
 import { districtAt, DISTRICTS, inTown, type Land } from "../sim/land";
 import type { NetState } from "../net/client";
-import { courseOf, COURSES, SEATS, type Course, type Result, type RoomInfo } from "../net/protocol";
+import { courseOf, COURSES, isDerby, SEATS, type Course, type Result, type RoomInfo } from "../net/protocol";
 import { STORIES, STORY_ORDER, type Result as Ride } from "../sim/rides";
 import { GIANTS } from "../sim/sky/giant";
 import { ALL_LEVELS, levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
@@ -337,7 +337,7 @@ export class Hud {
     $("on-door").hidden = !!room;
     $("on-room").hidden = !room;
     $("online-ok").textContent = room ? "Leave the room" : "Back";
-    for (const id of ["on-race", "on-roam", "on-make-race", "on-make-roam"]) $<HTMLButtonElement>(id).disabled = busy;
+    for (const id of ["on-race", "on-derby", "on-roam", "on-make-race", "on-make-derby", "on-make-roam"]) $<HTMLButtonElement>(id).disabled = busy;
     if (!room) {
       $("on-rooms").replaceChildren(...(o.rooms.length ? o.rooms.map((r) => {
         const b = el("button", "", "plain solid"), name = r.mode === "roam" ? "Driving around" : courseOf(r.course)?.name ?? "";
@@ -365,7 +365,7 @@ export class Hud {
     pick.value = room.course;
     pick.disabled = !host || racing;
     const alone = room.seats.length < 2;
-    $("on-note").textContent = racing ? "A race is on. You are in the next one." : alone ? "Waiting for a second person. Races are only against real people, so share the code." : host ? "You choose. Everybody drives the same ordinary engine." : "The host chooses. Everybody drives the same ordinary engine.";
+    $("on-note").textContent = racing ? "A game is on. You are in the next one." : alone ? "Waiting for a second person. Nobody here is a computer, so share the code." : `${host ? "You choose." : "The host chooses."} ${isDerby(room.course) ? "Derby: ram the others in the side. Last one rolling wins." : "Everybody drives the same ordinary engine."}`;
     const ready = $<HTMLButtonElement>("on-ready");
     ready.hidden = racing;
     ready.disabled = o.state !== "on";
@@ -374,12 +374,12 @@ export class Hud {
   }
   /** The result of an online race, as the server decided it. */
   standings(list: readonly Result[], me: number, course: string, more: string) {
-    const mine = list.find((r) => r.id === me), place = mine?.place ?? list.length, home = mine?.time != null;
+    const mine = list.find((r) => r.id === me), place = mine?.place ?? list.length, home = mine?.time != null, hits = (r: Result) => `${r.derby!.health > 0 ? `${r.derby!.health} % left` : `out at ${Math.round(r.time ?? 0)} s`} · ${r.derby!.wrecks} wrecked`;
     $("p-title").textContent = !home ? "Out of time" : place === 1 ? "You won!" : `${nth(place)} place!`;
     $("p-text").textContent = course;
     $("p-list").replaceChildren(...list.map((q) => {
       const li = el("li", "", q.id === me ? "me" : "");
-      li.append(el("span", q.name), el("span", q.time === null ? "did not finish" : clock(q.time)));
+      li.append(el("span", q.name), el("span", q.time === null ? (q.derby ? "went home" : "did not finish") : q.derby ? hits(q) : clock(q.time)));
       return li;
     }));
     $("p-prize").textContent = mine?.prize ? `+ ${rupees(mine.prize)}` : "No prize this time";
