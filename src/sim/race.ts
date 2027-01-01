@@ -253,7 +253,13 @@ export type RaceEvent =
   | { type: "finish"; place: number; time: number };
 
 export const COUNTDOWN = 3.6;
-const LOST = 15;
+/** Metres from the middle of the track where the race no longer sees you. */
+export const LOST = 15;
+/** Under the flyover, while the race goes over it. */
+export function underBridge(t: Track, s: number, y: number): boolean {
+  const p = t.at(s);
+  return t.high && y < 2 && Math.abs(p.z - FLYOVER.z) < 1 && p.x > FLYOVER.x1 && p.x < FLYOVER.x2;
+}
 
 export class Race {
   readonly track: Track;
@@ -283,13 +289,20 @@ export class Race {
     this.racers.push(this.me);
     // The fastest stand in front and you stand at the back: every race is a hunt.
     [...this.racers.slice(0, 6).reverse(), this.me].forEach((r, i) => {
-      r.total = -5 - Math.floor(i / 2) * 5.2 - (i % 2) * 2;
-      const side = i === 6 ? 0 : i % 2 ? 2.3 : -2.3;
+      r.total = Race.grid(i);
+      const side = i === 6 ? 0 : Race.lane(i);
       if (r.bot) r.bot.side = r.bot.sideTo = side;
       this.put(r, side);
     });
   }
 
+  /** Two rows behind the start line. */
+  static grid(i: number) {
+    return -5 - Math.floor(i / 2) * 5.2 - (i % 2) * 2;
+  }
+  static lane(i: number) {
+    return i % 2 ? 2.3 : -2.3;
+  }
   get running() {
     return this.clock >= 0;
   }
@@ -340,8 +353,7 @@ export class Race {
   private follow1(r: Racer) {
     const t = this.track, f = t.find(r.car.x, r.car.z, r.total);
     r.off = f.off;
-    const p = t.at(f.s), under = t.high && r.car.y < 2 && Math.abs(p.z - FLYOVER.z) < 1 && p.x > FLYOVER.x1 && p.x < FLYOVER.x2;
-    if (f.off < LOST && !under) {
+    if (f.off < LOST && !underBridge(t, f.s, r.car.y)) {
       r.total = f.s;
       r.lost = 0;
     } else r.lost += STEP;

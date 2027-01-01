@@ -391,7 +391,7 @@ function ring(layout: Layout, a: number): Frame {
   return { p: add(c.p, out, d), t, n: [0, 1, 0], r: [-t[2], 0, t[0]], w: 1 };
 }
 const lerpHalf = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-function through(g: Gate, was: V3, c: V3): boolean {
+export function through(g: Gate, was: V3, c: V3): boolean {
   const a = dot(sub(was, g.p), g.t), d = sub(c, g.p), b = dot(d, g.t), u = dot(d, g.r), h = dot(d, g.n);
   return a < 0 && b >= 0 && Math.abs(u) < g.w + 7 && h > -4 && h < 26;
 }

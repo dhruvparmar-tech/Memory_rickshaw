@@ -10,6 +10,9 @@
     "crazygames": "tsc --noEmit && vite build --mode crazygames && cd release/crazygames && rm -f ../memory-rickshaw-crazygames.zip && zip -qr ../memory-rickshaw-crazygames.zip .",
     "crazygames:test": "vite --mode crazygames --port 5183",
     "preview": "vite preview",
+    "server": "npm run server:build && npm run server:start",
+    "server:build": "vite build --config server/vite.config.ts",
+    "server:start": "node server/dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -19,9 +22,12 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }
