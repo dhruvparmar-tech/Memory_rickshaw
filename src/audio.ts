@@ -21,6 +21,8 @@ export class Sound {
   private wind!: GainNode;
   private jet!: GainNode;
   private squeal!: GainNode;
+  private shower!: GainNode;
+  private siren!: GainNode;
   readonly music = new Music();
   private lastHit = 0;
   private lastFlutter = -9;
@@ -56,6 +58,8 @@ export class Sound {
     this.music.attach(c, this.master);
     this.jet = this.loop("bandpass", 900, 0.7);
     this.squeal = this.loop("bandpass", 2600, 9);
+    this.shower = this.loop("highpass", 2400, 0.3);
+    this.siren = this.wail();
     this.skid = this.loop("bandpass", 1500, 1.4);
     this.wind = this.loop("lowpass", 420, 0.3);
   }
@@ -127,6 +131,36 @@ export class Sound {
   fanfare(stars: number) {
     [0, 4, 7].forEach((n, i) => this.note(392 * 2 ** (n / 12), i * 0.12, 0.3, 0.1, "triangle", 5000));
     for (let s = 0; s < stars; s++) this.note(784 * 2 ** ([0, 4, 7][s]! / 12), 0.55 + s * 0.28, 0.5, 0.13, "triangle", 7000);
+  }
+  /** Rain on the roof, and the police behind you (0 to 1, by distance). */
+  around(rain: number, police: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.shower.gain.setTargetAtTime(rain * 0.085, t, 0.4);
+    this.siren.gain.setTargetAtTime(police * 0.055, t, 0.15);
+  }
+  thunder(far = 0.5) {
+    if (this.ctx) setTimeout(() => {
+      this.burst(2.6, 240, 50, 0.7, "lowpass");
+      this.burst(0.5, 1800, 200, 0.25, "lowpass");
+    }, far * 1600);
+  }
+  /** Two notes, up and down, as long as somebody is after you. */
+  private wail(): GainNode {
+    const c = this.ctx!, o = c.createOscillator(), l = c.createOscillator(), d = c.createGain(), f = c.createBiquadFilter(), g = c.createGain();
+    o.type = "sawtooth";
+    o.frequency.value = 760;
+    l.type = "triangle";
+    l.frequency.value = 0.55;
+    d.gain.value = 260;
+    f.type = "lowpass";
+    f.frequency.value = 1900;
+    g.gain.value = 0;
+    l.connect(d).connect(o.frequency);
+    o.connect(f).connect(g).connect(this.out);
+    o.start();
+    l.start();
+    return g;
   }
   /** Nitro starts with a hiss and a deep push. */
   nitro() {

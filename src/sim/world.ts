@@ -17,6 +17,8 @@ export class World {
   private readonly boxGrid = new Map<number, BoxCollider[]>();
   private readonly circleGrid = new Map<number, CircleCollider[]>();
 
+  /** How wet the streets are, 0 to 1: everybody has less grip and longer brakes. */
+  wet = 0;
   /** Things that only stand there sometimes, like toy blocks or a lighthouse. */
   extras: CircleCollider[] = [];
   /** Barriers that close streets during a race. */

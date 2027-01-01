@@ -70,7 +70,9 @@ export interface Save {
   boards: Record<string, Row[]>;
   settings: Settings;
 }
-export type CityLight = "day" | "sunset" | "night";
+export type CityLight = "cycle" | "morning" | "day" | "sunset" | "night";
+export type CityWeather = "changing" | "clear" | "rain" | "fog" | "storm";
+export type Speech = "hinglish" | "hindi" | "off";
 export interface Settings {
   camera: "third" | "first";
   /** How far the camera stays behind: 0 near, 1 normal, 2 far. */
@@ -82,6 +84,10 @@ export interface Settings {
   city: CityLight;
   /** Which earlier run drives along. */
   ghost: GhostChoice;
+  weather: CityWeather;
+  /** How passengers comment on your driving, and if the browser reads it out. */
+  speech: Speech;
+  voice: boolean;
 }
 export const VERSION = 2;
 const KEY = "memory-rickshaw:save";
@@ -92,11 +98,12 @@ const fresh = (): Save => ({
   money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0,
   version: VERSION, xp: 0, vehicle: "classic", vehicles: ["classic"], look: { ...PLAIN_LOOK }, sky: { best: {}, flowers: [], tasks: [], squares: [] },
   records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, badges: [], boards: {},
-  settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "day", ghost: "best" },
+  settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "cycle", ghost: "best", weather: "changing", speech: "hinglish", voice: false },
 });
 
 const isBox = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v: unknown, least = 0, most = 1e12, other = least) => (typeof v === "number" && Number.isFinite(v) ? Math.max(least, Math.min(most, v)) : other);
+const oneOf = <T extends string>(v: unknown, all: readonly [T, ...T[]]): T => all.find((q) => q === v) ?? all[0];
 const words = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((q): q is string => typeof q === "string"))] : []);
 
 /** Fill in everything that came with version 2, from whatever is there. Experience for old deeds is paid once. */
@@ -137,7 +144,7 @@ function second(s: Save, raw: Record<string, unknown>) {
   const q = isBox(raw.settings) ? raw.settings : {};
   s.settings = {
     camera: q.camera === "first" ? "first" : "third", distance: q.distance === 0 || q.distance === 2 ? q.distance : 1, sound: num(q.sound, 0, 1, 1), music: num(q.music, 0, 1, 1),
-    shake: q.shake !== false, city: q.city === "sunset" || q.city === "night" ? q.city : "day", ghost: q.ghost === "last" || q.ghost === "off" ? q.ghost : "best",
+    shake: q.shake !== false, city: oneOf(q.city, ["cycle", "morning", "day", "sunset", "night"]), weather: oneOf(q.weather, ["changing", "clear", "rain", "fog", "storm"]), speech: oneOf(q.speech, ["hinglish", "hindi", "off"]), voice: q.voice === true, ghost: q.ghost === "last" || q.ghost === "off" ? q.ghost : "best",
   };
 }
 

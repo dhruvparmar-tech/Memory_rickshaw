@@ -14,12 +14,13 @@ import { GhostView } from "./render/ghost";
 import { Movers, worldAt } from "./render/movers";
 import type { Actor } from "./render/people";
 import { RaceView } from "./render/race";
+import { Rain } from "./render/rain";
 import { RickshawModel } from "./render/rickshaw-model";
 import { rickshawArt } from "./render/signs";
 import { Skids } from "./render/skids";
 import { SOLID, Souvenirs } from "./render/souvenirs";
 import { Stage } from "./render/stage";
-import { surface, WORLD } from "./render/surfaces";
+import { surface, U, WORLD } from "./render/surfaces";
 import { softDot } from "./render/textures";
 import { HORNS, load, PAINTS, store, wipe, type HornId, type Save } from "./save";
 import { CHOWK, createPlan, SPAWN } from "./sim/plan";
@@ -27,7 +28,9 @@ import { CITY_COIN, cityCoins } from "./sim/coins";
 import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, type CupId, type PartId, type RaceEvent } from "./sim/race";
 import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules } from "./sim/rickshaw";
 import { CHAPTERS, FARES, MOON_PADS, PADS, Rides, STORIES, STORY_ORDER, type MemoryWorld, type PieceKind, type Result, type RideEvent, type StoryId, type Waiting } from "./sim/rides";
+import { Passenger, type Cause } from "./sim/reactions";
 import { Traffic, VEHICLES } from "./sim/traffic";
+import { clockText, SKY_NAME, Weather, type Sky } from "./sim/weather";
 import { World } from "./sim/world";
 import { levelOpen, listOf, medalFor, type SkyLevel } from "./sim/sky/levels";
 import { SKY, type SkyInput } from "./sim/sky/rig";
@@ -122,6 +125,11 @@ export class Game {
   /** Where the settings, the challenges and the garage were opened from. */
   private behind: Mode = "title";
   private saving = 0;
+  readonly weather = new Weather();
+  private readonly rain: Rain;
+  /** Who sits in the back and has an opinion. */
+  private passenger: Passenger | null = null;
+  private hasty = 0;
   /** Your own earlier race on the same cup. */
   private readonly raceGhost: GhostView;
   private ghost: { run: Ghost | null; tape: Recorder; gap: number | null } = { run: null, tape: new Recorder(), gap: null };
@@ -160,6 +168,8 @@ export class Game {
       tally: (r) => this.skyTally(r),
     }, dot, this.small, art);
     this.raceGhost = new GhostView(art, this.small, { id: "", ...RIVALS[0]! });
+    this.rain = new Rain(this.small);
+    this.stage.scene.add(this.rain.lines);
     this.workshop = buildWorkshop(this.small);
     this.spots = cityCoins(this.plan, this.world);
     this.cityCoins = new InstancedMesh(coinShape().build(), surface({ low: this.small, keep: true }), this.spots.length);
@@ -366,7 +376,7 @@ export class Game {
     if (this.mode === "garage") {
       this.trying = null;
       this.dress();
-      if (!this.sky.run) this.stage.light(this.save.settings.city, true);
+      if (!this.sky.run) this.cityLight(true);
       else this.sky.relight();
     }
     store(this.save);
@@ -487,9 +497,69 @@ export class Game {
     this.sound.volumes(q.sound, q.music);
     this.chase.away = [0.78, 1, 1.32][q.distance]!;
     this.chase.shaking = q.shake;
-    if (!this.sky.run) this.stage.light(q.city, atOnce);
+    if (!this.sky.run) this.cityLight(atOnce);
     this.cameraLabel();
   }
+  private cityLight(atOnce: boolean) {
+    const c = this.save.settings.city;
+    if (c === "cycle") this.stage.hour(this.weather.hour);
+    else this.stage.light(c, atOnce);
+  }
+  /** The day goes on and the weather changes, but only in the city of today: races and memories have their own sky. */
+  private outside(dt: number) {
+    const q = this.save.settings, w = this.weather, fixed: Partial<Record<typeof q.weather, Sky>> = { clear: "clear", rain: "rain", fog: "fog", storm: "storm" };
+    const want = this.race ? "clear" : fixed[q.weather];
+    if (want && w.now !== want) w.set(want);
+    w.step(dt, !want, q.city === "cycle" && !this.race);
+    const today = this.stage.world === WORLD.today ? 1 : 1 - this.stage.depth, a = this.stage.air;
+    a.cloud = w.air.cloud;
+    a.rain = w.air.rain;
+    a.fog = w.air.fog;
+    a.flash = w.flash > 0 && !this.chase.calm ? Math.abs(Math.sin(w.flash * 26)) * Math.min(1, w.flash * 3) : 0;
+    this.world.wet = U.uWet.value = this.race ? 0 : w.air.wet * today;
+    if (q.city === "cycle") this.stage.hour(w.hour);
+    this.stage.refresh();
+    this.rain.update(this.chase.camera.position, w.air.rain * today, w.air.wind, this.stage.mood.night);
+    if (w.thunder && today > 0.5) this.sound.thunder(Math.random());
+    this.sound.around(w.air.rain * today, this.siren);
+    this.hud.air(this.race ? "" : `${q.city === "cycle" ? `${clockText(w.hour)} · ` : ""}${SKY_NAME[w.now]}`);
+    if (w.air.rain > 0.3 && today > 0.5 && this.player.grounded && Math.abs(this.player.forward) > 7 && Math.random() < dt * 30) {
+      const p = this.player, s = Math.sin(p.heading), c = Math.cos(p.heading), side = Math.random() < 0.5 ? -0.7 : 0.7;
+      this.movers.smoke.emit(p.x - s + c * side, p.y + 0.1, p.z - c - s * side, { vx: c * side * 3 - p.vx * 0.1, vy: 1.6, vz: -s * side * 3 - p.vz * 0.1, size: 0.4, life: 0.5, grow: 1.6, fall: 6, color: "#dfe8f0", alpha: 0.3 });
+    }
+  }
+  /** How loud the police are, 0 to 1. */
+  private siren = 0;
+
+  /** Something happened while somebody sits in the back. */
+  remark(cause: Cause) {
+    const q = this.save.settings;
+    const line = this.passenger?.on(cause, q.speech === "hindi") ?? null;
+    if (line) this.comment(line);
+  }
+  private comment(line: string) {
+    const g = this.guest, q = this.save.settings;
+    if (!g || g.at !== "seat" || q.speech === "off") return;
+    const who = g.who, name = who.story ? who.story.name : FARES[who.look]!.name;
+    this.hud.speak(name, line, this.markers.portraitOf(who));
+    if (!q.voice || !this.aloud(line, who)) this.sound.talk(line, who.story ? VOICE[who.story.id] : FARE_VOICE[who.look]!);
+  }
+  /** The browser's own voice, if it has one for Hindi or Indian English. */
+  private aloud(line: string, who: Waiting): boolean {
+    if (!("speechSynthesis" in window) || this.sound.muted) return false;
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.startsWith("hi")) ?? speechSynthesis.getVoices().find((v) => v.lang === "en-IN");
+    if (!voice) return false;
+    const u = new SpeechSynthesisUtterance(line);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.volume = this.save.settings.sound;
+    u.rate = 1.08;
+    u.pitch = Math.max(0.6, Math.min(1.6, (who.story ? VOICE[who.story.id] : FARE_VOICE[who.look]!) / 260));
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    return true;
+  }
+
   private cameraLabel() {
     this.hud.label("p-camera", this.save.settings.camera === "first" ? "View: driver" : "View: behind");
   }
@@ -608,7 +678,7 @@ export class Game {
     this.hud.combo(null);
     this.hud.fade(false);
     this.hud.setGoal("");
-    this.stage.light(this.save.settings.city, true);
+    this.cityLight(true);
     this.model.inside(false);
     this.savePose();
     this.chase.snap(this.player);
@@ -915,6 +985,7 @@ export class Game {
   private endRide() {
     this.later = [];
     if (this.rides.state === "free") return;
+    this.passenger = null;
     this.rides.cancel(this.player);
     this.dropGuest();
     this.player.rules = STREET;
@@ -935,6 +1006,7 @@ export class Game {
 
   private speak(who: Waiting, text: string): number {
     const story = who.story;
+    this.passenger?.hush(7);
     this.sound.talk(text, story ? VOICE[story.id] : FARE_VOICE[who.look]!);
     return this.hud.speak(story ? story.name : FARES[who.look]!.name, text, this.markers.portraitOf(who));
   }
@@ -954,6 +1026,8 @@ export class Game {
       case "start": {
         const g = this.guest!;
         g.at = "seat";
+        // Children, captains and arcade queens are not afraid of anything.
+        this.passenger = new Passenger(e.ride.story ? ["chintu", "zoya", "captain", "meera"].includes(e.ride.story.id) : e.ride.look % 2 === 1);
         this.model.seat.add(g.actor.mesh);
         const k = g.actor.mesh.scale.x;
         g.actor.mesh.position.set(0, 0.9 - 0.78 * k, 0.06);
@@ -1017,6 +1091,8 @@ export class Game {
         const g = this.guest!;
         g.at = "bye";
         g.t = 0;
+        this.cheer = this.passenger?.mood ?? 75;
+        this.passenger = null;
         this.hud.setGoal("");
         if (e.ride.story) {
           if (this.stage.world === WORLD.moon) {
@@ -1055,8 +1131,11 @@ export class Game {
     else if (q.kind === "reel") this.sound.clap();
   }
 
+  /** How much the last passenger liked the ride, 0 to 100. A happy one tips more. */
+  private cheer = 75;
   private finish(r: Result) {
-    const s = this.save;
+    const s = this.save, happy = r.story ? 0 : Math.round((r.fare * Math.max(0, this.cheer - 60)) / 100 / 5) * 5;
+    r = { ...r, tip: r.tip + happy };
     s.money += r.fare + r.tip;
     if (r.story) s.stars[r.story.id] = Math.max(s.stars[r.story.id] ?? 0, r.stars);
     this.add("rides", 1);
@@ -1225,6 +1304,7 @@ export class Game {
       if (!was) {
         this.sound.nitro();
         this.chase.kick(0.08);
+        this.remark("nitro");
       }
     } else if (!input.nitro) this.tank = Math.min(1, this.tank + STEP * 0.11);
   }
@@ -1240,11 +1320,29 @@ export class Game {
       if (t > 0.5 && d < 200) {
         b.land({ force: 0, flat: 1, straight: 1, air: t, distance: d, flip: 0, roll: 0, spin: 0 }, t > 0.7 && Math.abs(p.slide) < 2);
         this.add("jumps", 1);
+        this.remark(t > 1.1 ? "stunt" : "jump");
         if (t > 0.7 && Math.abs(p.slide) < 2) this.add("perfect", 1);
         this.tank = Math.min(1, this.tank + 0.1);
       }
     }
     this.add("drift", b.slide(slide, slide ? Math.hypot(p.vx, p.vz) * STEP : 0));
+    if (this.passenger && this.mode === "play") {
+      const v = Math.hypot(p.vx, p.vz), line = this.passenger.step(STEP, v > 5, this.save.settings.speech === "hindi");
+      if (line) this.comment(line);
+      if (slide && p.driftTime > 0.9 && p.driftTime < 0.9 + STEP * 2) this.remark("drift");
+      this.hasty = v > 19 ? this.hasty + STEP : 0;
+      if (this.hasty > 3) {
+        this.hasty = -4;
+        this.remark("fast");
+      }
+      if (Math.floor(this.time) % 40 === 0 && this.time % 1 < STEP) {
+        if (this.weather.air.rain > 0.3 && this.stage.world === WORLD.today) this.remark("rain");
+        else if (this.stage.mood.night > 0.7) this.remark("night");
+      }
+      if (this.traffic.cows.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 6)) this.remark("cow");
+      const ride = this.rides.ride;
+      if (ride && !ride.story && ride.time > ride.limit) this.remark("late");
+    }
     b.step(STEP, slide || !p.grounded);
     for (const e of b.events.splice(0)) {
       this.hud.stunt(e, this.sound);
@@ -1299,6 +1397,7 @@ export class Game {
         const depth = body.r + spec.radius - d;
         if (depth <= 0 && depth > -0.75 && v.speed + Math.hypot(p.vx, p.vz) > 15 && Math.hypot(p.vx - vx, p.vz - vz) > 11 && this.book.near(v)) {
           this.add("near", 1);
+          this.remark("near");
           this.tank = Math.min(1, this.tank + 0.12);
         }
         if (depth <= 0) continue;
@@ -1356,6 +1455,7 @@ export class Game {
 
   private hit(force: number, x: number, z: number) {
     this.rides.bump(force);
+    if (force > 5) this.remark("crash");
     if (force > 7) this.book.crash();
     this.sound.crash(force);
     this.chase.kick(Math.min(0.35, force * 0.022));
@@ -1491,6 +1591,7 @@ export class Game {
       this.memories.update(this.stage.world, this.stage.from, this.stage.depth, dt, { x: pose.x, z: pose.z, heading: pose.heading, speed });
       this.souvenirs.update(this.time, this.stage.world);
       this.stage.update(dt, pose.x, pose.z);
+      this.outside(dt);
       this.sound.drive({ speed: Math.abs(p.forward), throttle: input.throttle, slide: Math.abs(p.slide), grounded: p.grounded, boost: p.boost > 0, nitro: this.burning, braking: input.throttle < 0 && p.forward > 4 });
 
       if (this.mode !== "play" && this.mode !== "result" && this.mode !== "podium") this.chase.title(this.time, pose);
@@ -1517,6 +1618,9 @@ export class Game {
   }
   /** The workshop: the real rickshaw on a turntable. */
   private showroom(dt: number) {
+    this.rain.lines.visible = false;
+    Object.assign(this.stage.air, { cloud: 0, rain: 0, fog: 0, flash: 0 });
+    this.sound.around(0, 0);
     const m = this.model, glow = LIGHTS.find((l) => l.id === (this.trying?.lights ?? this.save.look.lights))?.color;
     m.root.position.set(WORKSHOP.x, WORKSHOP.y, WORKSHOP.z);
     m.root.rotation.set(0, 2.5 + (this.chase.calm ? 0 : this.time * 0.42), 0, "YXZ");
@@ -1533,6 +1637,11 @@ export class Game {
   }
   private drawSky(dt: number, k: number, still: boolean) {
     const sky = this.sky, run = sky.run!, r = run.rig, cam = this.chase.camera, over = run.finished !== null;
+    this.rain.lines.visible = false;
+    Object.assign(this.stage.air, { cloud: 0, rain: 0, fog: 0, flash: 0 });
+    U.uWet.value = 0;
+    this.sound.around(0, 0);
+    this.hud.air("");
     sky.draw(dt, k, this.input.read(), over, still);
     if (!still) {
       this.movers.update(this.time, dt, { x: 0, z: 0, dx: 0, dz: 0, far: this.small ? 0 : 400 });

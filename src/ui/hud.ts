@@ -363,6 +363,10 @@ export class Hud {
     $("sb-ghost").classList.toggle("ahead", (d.ghost ?? 1) <= 0);
     set("sb-score", `${d.score.toLocaleString("en-IN")} pts`);
   }
+  /** Time and weather. */
+  air(text: string) {
+    set("air", text);
+  }
   split(n: number, all: number, time: number) {
     const e = $("split");
     e.firstElementChild!.textContent = clock2(time);
@@ -529,7 +533,10 @@ export class Hud {
       row(name, i);
     };
     pick("Graphics", save.quality, [["auto", "Auto"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]], (v) => change((_, s) => (s.quality = v)));
-    pick("Time of day", q.city, [["day", "Afternoon"], ["sunset", "Sunset"], ["night", "Night"]], (v) => change((s) => (s.city = v)));
+    pick("Time of day", q.city, [["cycle", "Whole day"], ["morning", "Morning"], ["day", "Noon"], ["sunset", "Sunset"], ["night", "Night"]], (v) => change((s) => (s.city = v)));
+    pick("Weather", q.weather, [["changing", "Changing"], ["clear", "Clear"], ["rain", "Rain"], ["fog", "Fog"], ["storm", "Storm"]], (v) => change((s) => (s.weather = v)));
+    pick("Passengers", q.speech, [["hinglish", "Hinglish"], ["hindi", "हिंदी"], ["off", "Quiet"]], (v) => change((s) => (s.speech = v)));
+    if ("speechSynthesis" in window) pick("Read aloud", q.voice, [[true, "On"], [false, "Off"]], (v) => change((s) => (s.voice = v)));
     pick("Camera", q.camera, [["third", "Behind"], ["first", "Driver's seat"]], (v) => change((s) => (s.camera = v)));
     pick("Distance", q.distance, [[0, "Near"], [1, "Normal"], [2, "Far"]], (v) => change((s) => (s.distance = v)));
     pick("Camera shake", q.shake, [[true, "On"], [false, "Off"]], (v) => change((s) => (s.shake = v)));

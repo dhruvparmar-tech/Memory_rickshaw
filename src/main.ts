@@ -2,6 +2,7 @@ import "@fontsource/yatra-one/latin.css";
 import "@fontsource/yatra-one/devanagari.css";
 import "@fontsource/baloo-2/latin-500.css";
 import "@fontsource/baloo-2/latin-700.css";
+import "@fontsource/baloo-2/devanagari-500.css";
 import "./styles.css";
 import { connect } from "./portal";
 import { loadPaintFonts } from "./render/signs";

@@ -141,14 +141,14 @@ export class Rickshaw {
         if (f < -0.05) f = Math.min(0, f + TUNE.brake * dt);
         else if (f < top) f = Math.min(top, f + TUNE.engine * this.tune.power * input.throttle * (1 - (f / top) ** 2 * 0.75) * dt);
       } else if (input.throttle < -0.02) {
-        if (f > 0.05) f = Math.max(0, f + TUNE.brake * this.tune.brake * input.throttle * dt);
+        if (f > 0.05) f = Math.max(0, f + TUNE.brake * this.tune.brake * (1 - 0.22 * this.world.wet) * input.throttle * dt);
         else f = Math.max(-TUNE.reverseSpeed, f + 9 * input.throttle * dt);
       } else f = toward(f, 0, TUNE.coast * dt);
       if (f > top) f = Math.max(top, f - 9 * dt);
 
       // Sideways grip. Part of the slide turns into forward speed so corners don't kill the fun.
       const before = Math.abs(r);
-      r *= Math.exp(-(this.drifting ? TUNE.driftGrip : TUNE.grip) * (this.floating ? 0.42 : (this.rules.grip ?? 1)) * this.tune.grip * dt);
+      r *= Math.exp(-(this.drifting ? TUNE.driftGrip : TUNE.grip) * (this.floating ? 0.42 : (this.rules.grip ?? 1) * (1 - 0.3 * this.world.wet)) * this.tune.grip * dt);
       if (f > 1) f = Math.min(Math.max(f, top), f + (before - Math.abs(r)) * (this.drifting ? 0.78 : 0.3));
     }
 

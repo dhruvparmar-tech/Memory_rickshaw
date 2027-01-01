@@ -1,5 +1,5 @@
 /** Puts the picture together: city, light, sky, picture quality, and the memory wave that changes the world. */
-import { ACESFilmicToneMapping, Group, NoToneMapping, PCFShadowMap, Scene, SRGBColorSpace, WebGLRenderer, type Object3D, type PerspectiveCamera, type Texture } from "three";
+import { ACESFilmicToneMapping, Color, Group, NoToneMapping, PCFShadowMap, Scene, SRGBColorSpace, WebGLRenderer, type Object3D, type PerspectiveCamera, type Texture } from "three";
 import { SunLight } from "three/addons/lights/SunLight.js";
 import { PIXELS, type Quality } from "../quality";
 import type { CityPlan } from "../sim/plan";
@@ -15,7 +15,7 @@ import { detailMap, leafAtlas, wallDistance } from "./textures";
 import { TODAY } from "./theme";
 
 /** The light of an ordinary day, and of the sky levels: a mood, its reflections, lit windows and street lamps. */
-export type LightKey = "day" | "gold" | "sunset" | "dusk" | "night";
+export type LightKey = "day" | "gold" | "sunset" | "dusk" | "night" | "morning";
 interface Light { mood: Mood; env: WorldId; lit: number; lamps: number }
 const gold = copyMood(MOODS[0]);
 mixMood(gold, MOODS[0], MOODS[4], 0.38);
@@ -24,7 +24,17 @@ const sunset = copyMood(MOODS[4]);
 sunset.sunDir.set(-0.8, 0.3, 0.45).normalize();
 const night = copyMood(MOODS[1]);
 night.top.set("#070d33");
+const morning = copyMood(MOODS[0]);
+mixMood(morning, MOODS[0], MOODS[6], 0.34);
+morning.sunDir.set(0.78, 0.32, 0.4).normalize();
+morning.sun.set("#ffd9b0");
+morning.low.set("#ffdcc0");
+morning.stars = 0;
+morning.night = 0;
+/** The lights of a whole day, by the hour. Between two of them the picture slowly changes. */
+const HOURS: readonly [number, LightKey][] = [[0, "night"], [4.6, "night"], [6.4, "morning"], [8.6, "day"], [15.6, "day"], [17.4, "gold"], [18.6, "sunset"], [20.4, "night"], [24, "night"]];
 const LIGHTS: Record<LightKey, Light> = {
+  morning: { mood: morning, env: 0, lit: 0.22, lamps: 0 },
   day: { mood: MOODS[0], env: 0, lit: 0.16, lamps: 0 }, gold: { mood: gold, env: 0, lit: 0.3, lamps: 0 }, sunset: { mood: sunset, env: 4, lit: 0.62, lamps: 0.85 },
   dusk: { mood: sunset, env: 4, lit: 0.7, lamps: 0.95 }, night: { mood: night, env: 1, lit: 0.82, lamps: 1.3 },
 };
@@ -141,6 +151,30 @@ export class Stage {
     mixMood(this.now, this.was, this.base.mood, smooth(this.turning));
     this.applyMood();
   }
+  /** Clouds, rain and fog of today. They never reach into a memory. */
+  readonly air = { cloud: 0, rain: 0, fog: 0, flash: 0 };
+  /** Any time between 0 and 24 o'clock. */
+  hour(h: number) {
+    let i = 0;
+    while (i < HOURS.length - 2 && HOURS[i + 1]![0] <= h) i++;
+    const a = LIGHTS[HOURS[i]![1]], b = LIGHTS[HOURS[i + 1]![1]], k = smooth((h - HOURS[i]![0]) / (HOURS[i + 1]![0] - HOURS[i]![0]));
+    mixMood(this.now, a.mood, b.mood, k);
+    if (h > 6.4 && h < 18.6) {
+      // The sun goes from the lake side over the roofs to the hills.
+      const t = ((h - 5.6) / 13.8) * Math.PI;
+      this.now.sunDir.set(Math.cos(t), Math.max(0.24, Math.sin(t) * 0.95), 0.46).normalize();
+    }
+    this.turning = 1;
+    this.base = { mood: this.now, env: (k > 0.5 ? b : a).env, lit: a.lit + (b.lit - a.lit) * k, lamps: a.lamps + (b.lamps - a.lamps) * k };
+    if (!this.from) {
+      U.uLit.value.x = this.base.lit;
+      U.uLampPower.value.x = this.base.lamps;
+    }
+  }
+  /** Call in every picture while the weather or the hour can change. */
+  refresh() {
+    this.applyMood();
+  }
   /** Forget a memory at once, without the wave. */
   reset() {
     this.wave = { on: false, t: 0, closing: false, from: 0 };
@@ -198,6 +232,22 @@ export class Stage {
     if (this.world === WORLD.cinema) mixMood((to = this.film), MOODS[9], MOODS[0], U.uPaint.value);
     else if (this.from === WORLD.cinema) mixMood((from = this.film), MOODS[9], MOODS[0], U.uPaintFrom.value);
     mixMood(this.mood, from, to, this.depth);
+    const w = this.air, share = this.world === WORLD.today ? 1 : this.from === WORLD.today ? 1 - this.depth : 0, dull = Math.max(w.cloud * 0.8, w.fog * 0.75) * share;
+    if (dull > 0.01 || w.flash > 0) {
+      const m = this.mood, grey = m.mid.r * 0.3 + m.mid.g * 0.5 + m.mid.b * 0.2;
+      for (const c of [m.top, m.mid, m.low, m.fog, m.fogSun, m.cloud]) c.lerp(GREY.setRGB(grey * 0.8, grey * 0.87, grey), dull * 0.85);
+      m.cloudShade.multiplyScalar(1 - dull * 0.35);
+      m.glow.multiplyScalar(1 - dull * 0.95);
+      m.sunPower *= 1 - dull * 0.82;
+      m.env *= 1 - dull * 0.16;
+      m.clouds = Math.min(1.35, m.clouds + w.cloud * share * 0.8);
+      m.stars *= 1 - dull;
+      m.thick = m.thick * (1 + w.cloud * share * 0.9) + w.fog * share * 0.02 + w.rain * share * 0.0035;
+      m.grade.rays *= 1 - dull;
+      m.night = Math.max(m.night, (w.fog * 0.45 + w.rain * 0.3) * share);
+      m.grade.exposure *= 1 + w.flash * 1.5 * share;
+      m.env += w.flash * 3 * share;
+    }
     applySky(this.mood);
     if (this.high) U.uFog.value.x *= 0.5;
     this.sun.color.copy(this.mood.sun);
@@ -275,6 +325,7 @@ export class Stage {
 /** Share of windows with a light on, and how bright the street lamps are, in each memory. */
 const LIT: Partial<Record<WorldId, number>> = { 1: 0.86, 3: 0.3, 4: 0.7, 6: 0.72, 7: 0.7, 10: 0.75 };
 const LAMPS: Partial<Record<WorldId, number>> = { 1: 1.5, 4: 0.95, 6: 0.55 };
+const GREY = new Color();
 const smooth = (t: number) => {
   const k = Math.max(0, Math.min(1, t));
   return k * k * (3 - 2 * k);

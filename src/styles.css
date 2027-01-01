@@ -229,6 +229,9 @@ h1 span + span { color: var(--cream); }
 #charge[data-level="1"] i.on { background: radial-gradient(circle, #fff1cf 0 16%, transparent 17%), repeating-conic-gradient(#f08a1c 0 22deg, #d9541e 22deg 45deg); }
 #charge[data-level="2"] i.on { background: radial-gradient(circle, #fff1cf 0 16%, transparent 17%), repeating-conic-gradient(#e6589b 0 22deg, #b8296f 22deg 45deg); }
 
+#air { position: absolute; left: var(--l); top: calc(var(--t) + 38px); font-weight: 700; font-size: 15px; text-shadow: 0 1px 6px rgb(40 15 15 / 0.95); font-variant-numeric: tabular-nums; }
+.racing #air, .touch #air { display: none; }
+
 /* Sky Stunt */
 #skybar { position: absolute; left: var(--l); top: calc(var(--t) + 42px); font: 400 20px/1.22 var(--paint); text-shadow: 0.05em 0.06em 0 var(--maroon-deep), 0 2px 10px rgb(40 10 20 / 0.7); font-variant-numeric: tabular-nums; }
 #sb-time { font-size: 44px; line-height: 1; color: var(--yellow); }

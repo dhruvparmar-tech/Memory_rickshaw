@@ -33,6 +33,8 @@ export const U = {
   uFogSun: { value: new Color() },
   /** x: how thick, y: how fast it thins out with height. */
   uFog: { value: new Vector2(0.004, 0.02) },
+  /** Rain on the streets of today, 0 to 1. */
+  uWet: { value: 0 },
   /** Light along the edges of the sky roads, and the arrows on them. */
   uNeon: { value: new Color(0, 0, 0) },
   uNeon2: { value: new Color(1, 0.4, 0.05) },
@@ -118,7 +120,7 @@ const MOVE = /* glsl */ `
 
 const PARS = /* glsl */ `
 uniform sampler2D uDetail, uWall, uLamps;
-uniform vec2 uLampPower, uLit, uFog; uniform float uWater;
+uniform vec2 uLampPower, uLit, uFog; uniform float uWater, uWet;
 uniform vec3 uSunDir, uFogColor, uFogSun; uniform float uPaint, uPaintFrom;
 #ifdef TRACK
   // Metres to the right, metres along, half the width, and what is painted here.
@@ -302,10 +304,11 @@ void paintSurface(inout vec3 col) {
       col = mix(col, col * 0.4, crack * 0.85);
       gRough = 0.86 - 0.2 * f.r;
       // A few puddles. At night in the rain-washed memory there are many more.
-      float pud = smoothstep(mix(0.755, 0.5, w1), mix(0.79, 0.6, w1), b.g * 0.85 + a.g * 0.17) * (1.0 - w3);
+      float soak = max(w1, uWet * (1.0 - gIn) * 0.92);
+      float pud = smoothstep(mix(0.755, 0.5, soak), mix(0.79, 0.6, soak), b.g * 0.85 + a.g * 0.17) * (1.0 - w3);
       gRough = mix(gRough, 0.04, pud); col = mix(col, col * 0.42, pud);
       gBump = (f.r * 0.012 + a.r * 0.006 - crack * 0.016) * (1.0 - pud);
-      gRough = mix(gRough, gRough * 0.5, w1 * (1.0 - pud));
+      gRough = mix(gRough, gRough * 0.5, soak * (1.0 - pud)); col *= 1.0 - 0.28 * uWet * (1.0 - gIn);
       // Toy town: the road becomes a play mat.
       vec3 mat = kind == 15.0 ? vec3(1.0, 0.98, 0.9) : mix(vec3(0.2, 0.36, 0.62), vec3(0.24, 0.41, 0.68), step(0.5, fract((uv.x + uv.y) * 0.25)));
       col = mix(col, mat, w3); gRough = mix(gRough, 0.62, w3); gBump *= 1.0 - w3;
