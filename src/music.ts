@@ -4,7 +4,7 @@ import { storage } from "./portal";
 const KEY = "memory-rickshaw:music";
 /** Volume of the whole band. Low enough to hear the engine, the horn and the passengers over it. */
 const VOLUME = 0.38;
-type Tune = "today" | "diwali" | "ocean" | "toys" | "home" | "holi" | "snow" | "arcade" | "jungle" | "cinema" | "moon";
+type Tune = "today" | "diwali" | "ocean" | "toys" | "home" | "holi" | "snow" | "arcade" | "jungle" | "cinema" | "moon" | "sky";
 type Voice = "pluck" | "flute" | "squeeze" | "box" | "chip" | "brass";
 const _ = null;
 type Line = readonly (number | null)[];
@@ -126,6 +126,17 @@ const SCORES: Record<Tune, Score> = {
     second: { voice: "pluck", gain: 0.42, notes: [_, _, 4, 7, _, _, 4, 7, _, _, 5, 9, _, _, 5, 9] },
     bass: [0, _, 4, _, 7, _, 9, _, 10, _, 9, _, 7, _, 4, _], drum: "D.kkN.kkD.kkN.kt",
   },
+  // High over the city: wide steps and a fast beat.
+  sky: {
+    level: 0.78, pace: 320, root: 293.66, voice: "brass", drone: false, gain: 0.46,
+    lead: [
+      [0, _, _, 7, _, _, 12, _, 11, _, 7, _, 9, _, _, _, 5, _, _, 9, _, _, 14, _, 12, _, 9, _, 7, _, _, _],
+      [12, _, 12, _, 14, _, 16, _, 14, _, 12, _, 9, _, 7, _, 5, _, 7, _, 9, _, 12, _, 7, _, _, _, _, _, _, _],
+      [0, _, 4, _, 7, _, _, 4, 9, _, 7, _, 4, _, _, _, 2, _, 5, _, 9, _, _, 5, 11, _, 9, _, 7, _, _, _],
+    ],
+    second: { voice: "chip", gain: 0.24, notes: [12, 7, 16, 7, 12, 7, 19, 7, 9, 5, 12, 5, 14, 7, 11, 7] },
+    bass: [0, _, 0, _, _, 0, _, 7, 5, _, 5, _, _, 7, _, 7], drum: "D.tkN.kDD.tkN.tk",
+  },
   // Weightless.
   moon: {
     pace: 176, root: 329.63, voice: "box", drone: false, gain: 0.55,
@@ -143,6 +154,12 @@ export class Music {
   /** 0 to 1: how many instruments play. */
   energy = 0.3;
   hold = false;
+  /** From the settings, 0 to 1. */
+  private size = 1;
+  set volume(v: number) {
+    this.size = v;
+    if (this.ctx) this.bus.gain.setTargetAtTime(this.on ? VOLUME * v : 0, this.ctx.currentTime, 0.1);
+  }
   private ctx: AudioContext | null = null;
   private bus!: GainNode;
   private echo!: GainNode;
@@ -155,7 +172,7 @@ export class Music {
   attach(c: AudioContext, out: AudioNode) {
     this.ctx = c;
     this.bus = c.createGain();
-    this.bus.gain.value = this.on ? VOLUME : 0;
+    this.bus.gain.value = this.on ? VOLUME * this.size : 0;
     this.bus.connect(out);
     // A little room around the band.
     this.echo = c.createGain();
@@ -184,7 +201,7 @@ export class Music {
   toggle(): boolean {
     this.on = !this.on;
     storage.set(KEY, this.on ? "1" : "0");
-    if (this.ctx) this.bus.gain.setTargetAtTime(this.on ? VOLUME : 0, this.ctx.currentTime, 0.2);
+    if (this.ctx) this.bus.gain.setTargetAtTime(this.on ? VOLUME * this.size : 0, this.ctx.currentTime, 0.2);
     return this.on;
   }
 

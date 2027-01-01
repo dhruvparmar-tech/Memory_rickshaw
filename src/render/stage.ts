@@ -14,6 +14,21 @@ import { U, WORLD, type WorldId } from "./surfaces";
 import { detailMap, leafAtlas, wallDistance } from "./textures";
 import { TODAY } from "./theme";
 
+/** The light of an ordinary day, and of the sky levels: a mood, its reflections, lit windows and street lamps. */
+export type LightKey = "day" | "gold" | "sunset" | "dusk" | "night";
+interface Light { mood: Mood; env: WorldId; lit: number; lamps: number }
+const gold = copyMood(MOODS[0]);
+mixMood(gold, MOODS[0], MOODS[4], 0.38);
+gold.sunDir.set(-0.72, 0.42, 0.5).normalize();
+const sunset = copyMood(MOODS[4]);
+sunset.sunDir.set(-0.8, 0.3, 0.45).normalize();
+const night = copyMood(MOODS[1]);
+night.top.set("#070d33");
+const LIGHTS: Record<LightKey, Light> = {
+  day: { mood: MOODS[0], env: 0, lit: 0.16, lamps: 0 }, gold: { mood: gold, env: 0, lit: 0.3, lamps: 0 }, sunset: { mood: sunset, env: 4, lit: 0.62, lamps: 0.85 },
+  dusk: { mood: sunset, env: 4, lit: 0.7, lamps: 0.95 }, night: { mood: night, env: 1, lit: 0.82, lamps: 1.3 },
+};
+
 export class Stage {
   readonly scene = new Scene();
   readonly renderer: WebGLRenderer;
@@ -33,9 +48,18 @@ export class Stage {
   /** How much colour has come back, 0 to 1 (Holi and the film). It is reached slowly. */
   paint = 0;
   private readonly film = copyMood(MOODS[9]);
+  /** The light outside of every memory. It changes slowly when somebody chooses another one. */
+  private base = LIGHTS.day;
+  private readonly now = copyMood(MOODS[0]);
+  private readonly was = copyMood(MOODS[0]);
+  private turning = 1;
+  /** High above the city: thinner air, no small things in the streets. */
+  high = false;
   /** 0 = today, 1 = fully inside the memory. */
   depth = 0;
   time = 0;
+  /** Reflections of the light before this one. */
+  private old: WorldId = 0;
 
   constructor(canvas: HTMLCanvasElement, plan: CityPlan, readonly lite: boolean) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -75,8 +99,8 @@ export class Stage {
   open(world: WorldId, x: number, z: number, paint = 0) {
     this.from = U.uFrom.value = this.wave.on && !this.wave.closing ? this.world : WORLD.today;
     U.uPaintFrom.value = U.uPaint.value;
-    U.uLit.value.x = this.from ? (LIT[this.from] ?? 0.1) : 0.16;
-    U.uLampPower.value.x = this.from ? (LAMPS[this.from] ?? 0) : 0;
+    U.uLit.value.x = this.from ? (LIT[this.from] ?? 0.1) : this.base.lit;
+    U.uLampPower.value.x = this.from ? (LAMPS[this.from] ?? 0) : this.base.lamps;
     this.world = world;
     this.wave = { on: true, t: 0, closing: false, from: 0 };
     U.uWipe.value.set(x, z, 0, world);
@@ -98,9 +122,33 @@ export class Stage {
   /** The world before is completely gone. */
   private leave() {
     this.from = U.uFrom.value = WORLD.today;
-    U.uLit.value.x = 0.16;
-    U.uLampPower.value.x = 0;
+    U.uLit.value.x = this.base.lit;
+    U.uLampPower.value.x = this.base.lamps;
     if (this.world !== WORLD.ocean) U.uWater.value = -9;
+  }
+  /** Another time of day. `at once` for a change of scene, otherwise within three seconds. */
+  light(key: LightKey, atOnce = false) {
+    if (this.base !== LIGHTS[key]) {
+      mixMood(this.was, this.now, this.now, 0);
+      this.base = LIGHTS[key];
+      this.turning = 0;
+    }
+    if (atOnce) this.turning = 1;
+    if (!this.from) {
+      U.uLit.value.x = this.base.lit;
+      U.uLampPower.value.x = this.base.lamps;
+    }
+    mixMood(this.now, this.was, this.base.mood, smooth(this.turning));
+    this.applyMood();
+  }
+  /** Forget a memory at once, without the wave. */
+  reset() {
+    this.wave = { on: false, t: 0, closing: false, from: 0 };
+    this.world = WORLD.today;
+    this.depth = this.paint = U.uPaint.value = 0;
+    U.uWipe.value.set(0, 0, -100, 0);
+    this.leave();
+    this.applyMood();
   }
   get busy() {
     return this.wave.on && (this.wave.closing || this.wave.t < 3.2);
@@ -110,6 +158,11 @@ export class Stage {
     this.time += dt;
     U.uTime.value = this.time;
     const w = this.wave;
+    if (this.turning < 1) {
+      this.turning = Math.min(1, this.turning + dt / 3);
+      mixMood(this.now, this.was, this.base.mood, smooth(this.turning));
+      if (!w.on) this.applyMood();
+    }
     U.uPaint.value += (this.paint - U.uPaint.value) * (1 - Math.exp(-1.8 * dt));
     if (w.on) {
       w.t += dt;
@@ -140,15 +193,19 @@ export class Stage {
   }
 
   private applyMood() {
-    let to = MOODS[this.world], from = MOODS[this.from];
+    const mood = (id: WorldId) => (id === WORLD.today ? this.now : MOODS[id]);
+    let to = mood(this.world), from = mood(this.from);
     if (this.world === WORLD.cinema) mixMood((to = this.film), MOODS[9], MOODS[0], U.uPaint.value);
     else if (this.from === WORLD.cinema) mixMood((from = this.film), MOODS[9], MOODS[0], U.uPaintFrom.value);
     mixMood(this.mood, from, to, this.depth);
     applySky(this.mood);
+    if (this.high) U.uFog.value.x *= 0.5;
     this.sun.color.copy(this.mood.sun);
     this.sun.intensity = this.mood.sunPower;
     this.sun.position.copy(this.mood.sunDir);
-    this.scene.environment = this.lights[this.depth > 0.5 && !(this.world === WORLD.cinema && U.uPaint.value > 0.5) ? this.world : this.from];
+    const around = this.depth > 0.5 && !(this.world === WORLD.cinema && U.uPaint.value > 0.5) ? this.world : this.from;
+    this.scene.environment = this.lights[around === WORLD.today ? (this.turning > 0.5 ? this.base.env : this.old) : around];
+    if (this.turning > 0.5) this.old = this.base.env;
     this.scene.environmentIntensity = this.mood.env * (1 - 0.35 * Math.sin(Math.PI * this.depth));
   }
 
@@ -201,7 +258,8 @@ export class Stage {
 
   render(cam: PerspectiveCamera, rush: number) {
     this.backdrop.update(this.time, cam);
-    this.city.near(cam.position.x, cam.position.z, this.quality === "high" ? 62 : this.lite ? 12 : this.quality === "medium" ? 34 : 14, this.quality === "high" ? 999 : this.quality === "medium" && !this.lite ? 170 : 95);
+    if (this.high) this.city.near(0, 0, -999, 9999);
+    else this.city.near(cam.position.x, cam.position.z, this.quality === "high" ? 62 : this.lite ? 12 : this.quality === "medium" ? 34 : 14, this.quality === "high" ? 999 : this.quality === "medium" && !this.lite ? 170 : 95);
     this.renderer.info.reset();
     if (this.quality === "low") {
       this.renderer.setRenderTarget(null);

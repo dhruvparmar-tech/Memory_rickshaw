@@ -25,7 +25,24 @@ Each one leaves something in your city for good. Between stories you can take qu
 
 Six rivals, three cups, and gates on the road: drive through one and the city becomes the next world without stopping. Rivals use the same physics as you, but they brake late, dream on straights and get in each other's way. The first three win money, and a medal opens the next cup. Racing parts (engine, gearbox, tyres) are expensive on purpose and work only in races.
 
-Everything to balance is in `src/sim/race.ts`: `CUPS` (streets, worlds, prizes, `pace` and `slips` of the rivals) and `PARTS` (prices).
+Everything to balance is in `src/sim/race.ts`: `CUPS` (streets, worlds, prizes, `pace` and `slips` of the rivals) and `PARTS` (prices). You and the rivals both have nitro.
+
+## Sky Stunt
+
+Roads high above the city, held up by steel towers and hot-air balloons. Eight levels (Sky Highway, Mega Ramp, Death Spiral, Impossible Bridge, City Drop, Extreme Loop, Neon Rush, Final Mega Stunt) open one after the other. Each has gates, a clock, medals, records and hidden golden marigolds. The **Sky Park** is open: four squares joined by roads, loops, a spiral tower and a 250 metre jump, with seven challenges.
+
+Flips, rolls, long jumps, drifts, close calls and perfect landings go into a combo. Land it and it is banked; crash and it is gone.
+
+- `src/sim/sky/track.ts`: a pen that draws roads ("straight, slope, loop, wall, jump"). A jump works out by itself where the next road must begin.
+- `src/sim/sky/levels.ts` and `park.ts`: the places. `npm test` sends a robot over every road with the real physics, and checks that no road touches another one or the hills.
+- `src/sim/sky/rig.ts`: how the rickshaw drives on them and flies (feel numbers are in `SKY`). The city keeps its own driving in `rickshaw.ts`.
+- `src/sim/stunts.ts`: points and combos.
+
+## Progress
+
+Stories, races and stunts all give rupees and experience. Levels open four more rickshaws (`src/vehicles.ts`). There are three challenges a day, thirteen achievements and a list of records (`src/progress.ts`). Records are only kept on this device: there are no made-up players. To add an online list, give `Board` another implementation.
+
+Saves have a version number (`src/save.ts`). A save from before version 2 is carried over and the old text is kept under `memory-rickshaw:save:backup`.
 
 ## Run it
 
@@ -40,7 +57,7 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 | `npm run build` | Checks the code and makes the final files in `dist/` |
 | `npm run crazygames` | Makes the file to upload: `release/memory-rickshaw-crazygames.zip` |
 | `npm run crazygames:test` | Plays that version at http://localhost:5183, with test ads |
-| `npm test` | Tests the driving, rides, traffic, places and 3D shapes |
+| `npm test` | Tests the driving, rides, races, sky levels, stunts, saves, traffic, places and 3D shapes |
 
 ## Controls
 
@@ -48,15 +65,20 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 | --- | --- | --- |
 | Drive | Arrow keys or W A S D | GO, BRAKE, left thumb steers |
 | Pick up / drop off | Stop inside the glowing ring | The same |
-| Drift, then boost | Hold Space in a corner, let go | Slide from GO to DRIFT |
+| Handbrake, drift, then boost | Hold Space in a corner, let go | Slide from GO to DRIFT |
+| Nitro | Shift | NITRO |
+| Camera: behind, driver's seat | C | Camera button |
+| Flip in the air | S, or let go of W and press it again | BRAKE, or press GO again |
+| Barrel roll in the air | Space with A or D | DRIFT and steer |
 | Horn | H | HORN |
-| Back to the road | R | Road button |
-| Pause / sound | P / M | Pause button |
+| Back to the road or the last gate | R | Road button |
+| Pause / sound | Esc or P / M | Pause button |
 
 ## Where things are
 
 - `src/sim/`: the rules, with no graphics. `plan.ts` is the city map, `rickshaw.ts` the driving (feel numbers are in `TUNE`), `rides.ts` the passengers, their words and their goals, `race.ts` the races, rivals and tuning, `traffic.ts` the cars, cows and people.
 - `src/render/`: the 3D look. `surfaces.ts` is the material that paints everything and carries the memory wave, `mood.ts` the light of each world, `memories.ts` and `worlds.ts` what exists only inside a memory, `post.ts` the glow and colour.
+- `src/sky-mode.ts` joins the sky rules, its picture (`src/render/sky/`), camera and sound. `src/render/kit.ts` has the body kits, roof pictures and accessories, `src/render/workshop.ts` the garage.
 - `src/portal.ts` talks to CrazyGames (account saves, mute, ads). Other builds do not load their script.
 - `src/game.ts` joins everything. `src/music.ts` and `src/audio.ts` make all sound in code. `src/save.ts` has the garage prices.
 
@@ -66,4 +88,4 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 2. Add their face to `LOOKS` (and `EXTRAS`) in `src/render/markers.ts`, their voice to `VOICE` in `src/game.ts`, and their souvenir in `src/render/souvenirs.ts`.
 3. Use one of the worlds, or add a new one: its number in `surfaces.ts`, its light in `mood.ts`, its things in `worlds.ts`, its music in `music.ts` and its driving rules in `game.ts`.
 
-No downloaded models, pictures or music are used. Fonts are Yatra One and Baloo 2 (SIL Open Font License); 3D is three.js (MIT).
+No downloaded models, pictures or music are used; the pictures on the menu are taken in the game itself. Fonts are Yatra One and Baloo 2 (SIL Open Font License); 3D is three.js (MIT).

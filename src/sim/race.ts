@@ -3,7 +3,7 @@
  * and make mistakes like people do, the gates that change the world, and the workshop where a racing engine costs a fortune.
  */
 import { FLYOVER, HALF_X, HALF_Z, ROAD_X, ROAD_Z, type BoxCollider } from "./plan";
-import { clamp, Rickshaw, STEP, STREET, wrap, type DriveInput, type Rules, type Tune } from "./rickshaw";
+import { clamp, ORDINARY, Rickshaw, STEP, STREET, wrap, type DriveInput, type Rules, type Tune } from "./rickshaw";
 import { MOON_PADS, PADS, type MemoryWorld } from "./rides";
 import { Rng } from "./rng";
 import type { World } from "./world";
@@ -46,20 +46,23 @@ export const CUPS: readonly Cup[] = [
 
 /* ------------------------------------------------------------------ workshop */
 
-export type PartId = "engine" | "gears" | "tyres";
+export type PartId = "engine" | "gears" | "tyres" | "brakes" | "springs" | "nitro";
 export const LEVELS = 5;
 /**
- * Only for races: rides always use the ordinary engine. A ride pays about 50 to 90, so the cheapest part takes
+ * For races and the sky: rides always use the ordinary engine. Only the nitro tank helps everywhere. A ride pays about 50 to 90, so the cheapest part takes
  * more than ten rides and the best engine alone about 150. That is on purpose: it should be something to drive for.
  */
 export const PARTS: readonly { id: PartId; name: string; about: string; prices: readonly number[] }[] = [
   { id: "engine", name: "Engine", about: "Top speed", prices: [1200, 2500, 4500, 7500, 12000] },
   { id: "gears", name: "Gearbox", about: "Quicker start", prices: [1000, 2000, 3500, 6000, 9500] },
   { id: "tyres", name: "Tyres", about: "Grip in corners", prices: [800, 1600, 3000, 5000, 8000] },
+  { id: "brakes", name: "Brakes", about: "Stops sooner", prices: [600, 1300, 2400, 4000, 6500] },
+  { id: "springs", name: "Springs", about: "Softer landings, faster on dirt", prices: [700, 1400, 2600, 4400, 7000] },
+  { id: "nitro", name: "Nitro tank", about: "Longer nitro, everywhere", prices: [900, 1800, 3200, 5400, 8500] },
 ];
 export type Workshop = Record<PartId, number>;
-export const STOCK: Workshop = { engine: 0, gears: 0, tyres: 0 };
-export const tuned = (w: Workshop): Tune => ({ top: 1 + w.engine * 0.036, power: 1 + w.gears * 0.12, grip: 1 + w.tyres * 0.1 });
+export const STOCK: Workshop = { engine: 0, gears: 0, tyres: 0, brakes: 0, springs: 0, nitro: 0 };
+export const tuned = (w: Partial<Workshop>): Tune => ({ top: 1 + (w.engine ?? 0) * 0.036, power: 1 + (w.gears ?? 0) * 0.12, grip: 1 + (w.tyres ?? 0) * 0.1, brake: 1 + (w.brakes ?? 0) * 0.12, spring: (w.springs ?? 0) * 0.2 });
 
 /* --------------------------------------------------------------------- track */
 
@@ -235,6 +238,8 @@ interface Mind {
   corner: number;
   stuck: number;
   input: DriveInput;
+  /** Seconds until the next burst of nitro. */
+  burst: number;
 }
 export type RaceEvent =
   | { type: "count"; left: number }
@@ -261,15 +266,16 @@ export class Race {
   private lap = 1;
   private readonly rng: Rng;
 
-  constructor(readonly cup: Cup, world: World, car: Rickshaw, tune: Tune, seed = Date.now()) {
+  /** `nitro`: the player has a tank, so the rivals get bursts too. */
+  constructor(readonly cup: Cup, world: World, car: Rickshaw, tune: Tune, seed = Date.now(), private readonly nitro = false) {
     this.rng = new Rng(seed);
     this.track = new Track(cup);
     const [lo, hi] = cup.pace;
     RIVALS.forEach((r, i) => {
       const pace = lo + ((hi - lo) * i) / 5 + this.rng.range(-0.012, 0.012);
       const c = new Rickshaw(world);
-      c.tune = { top: pace, power: 0.9 + (pace - 0.86) * 1.5, grip: 1 };
-      this.racers.push({ name: r.name, car: c, total: 0, off: 0, lost: 0, time: null, strip: -9, bot: { pace, nerve: 9.4 + (pace - 0.86) * 9 + this.rng.range(-0.4, 0.4), side: 0, sideTo: 0, think: 0, wake: this.rng.range(0.05, 0.55), slip: 0, kind: "lift", corner: -1, stuck: 0, input: { steer: 0, throttle: 0, drift: false } } });
+      c.tune = { ...ORDINARY, top: pace, power: 0.9 + (pace - 0.86) * 1.5 };
+      this.racers.push({ name: r.name, car: c, total: 0, off: 0, lost: 0, time: null, strip: -9, bot: { pace, nerve: 9.4 + (pace - 0.86) * 9 + this.rng.range(-0.4, 0.4), side: 0, sideTo: 0, think: 0, wake: this.rng.range(0.05, 0.55), slip: 0, kind: "lift", corner: -1, stuck: 0, input: { steer: 0, throttle: 0, drift: false }, burst: this.rng.range(7, 14) } });
     });
     car.tune = tune;
     this.me = { name: "You", car, total: 0, off: 0, lost: 0, time: null, strip: -9, bot: null };
@@ -437,6 +443,12 @@ export class Race {
     if (m.slip > 0 && m.kind === "wobble") steer = clamp(steer + Math.sin(this.clock * 7) * 0.5, -1, 1);
     let throttle = v > want + 1 ? -1 : v > want ? 0 : 1;
     if (m.slip > 0 && m.kind === "lift") throttle = Math.min(throttle, 0);
+
+    // A burst of nitro on a free straight.
+    if (this.nitro && (m.burst -= STEP) <= 0 && want > 30 && Math.abs(steer) < 0.25 && m.slip <= 0) {
+      m.burst = rng.range(9, 17);
+      c.turbo(rng.range(0.7, 1.2));
+    }
 
     // Nose against a wall: back out, and after a while start again from the middle of the road.
     m.stuck = v < 1.2 ? m.stuck + STEP : Math.max(0, m.stuck - STEP * 2);

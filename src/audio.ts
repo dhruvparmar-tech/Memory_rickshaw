@@ -11,11 +11,16 @@ export class Sound {
   /** Silence for other reasons than the player's own button: the website asks for it, or an ad is playing. */
   private readonly hush = { site: false, ad: false };
   private ctx: AudioContext | null = null;
+  /** Volume of everything except the music, 0 to 1. */
+  private loud = 1;
   private out!: GainNode;
+  private master!: GainNode;
   private noise!: AudioBuffer;
   private engine!: { src: AudioBufferSourceNode; gain: GainNode; tone: BiquadFilterNode };
   private skid!: GainNode;
   private wind!: GainNode;
+  private jet!: GainNode;
+  private squeal!: GainNode;
   readonly music = new Music();
   private lastHit = 0;
   private lastFlutter = -9;
@@ -25,10 +30,13 @@ export class Sound {
     if (this.ctx) return void this.ctx.resume();
     if (typeof AudioContext === "undefined") return;
     const c = (this.ctx = new AudioContext());
-    this.out = c.createGain();
-    this.out.gain.value = this.volume;
+    this.master = c.createGain();
+    this.master.gain.value = this.volume;
     const squeeze = c.createDynamicsCompressor();
-    this.out.connect(squeeze).connect(c.destination);
+    this.master.connect(squeeze).connect(c.destination);
+    this.out = c.createGain();
+    this.out.gain.value = this.loud;
+    this.out.connect(this.master);
 
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const n = this.noise.getChannelData(0);
@@ -45,7 +53,9 @@ export class Sound {
     src.connect(tone).connect(gain).connect(this.out);
     src.start();
     this.engine = { src, gain, tone };
-    this.music.attach(c, this.out);
+    this.music.attach(c, this.master);
+    this.jet = this.loop("bandpass", 900, 0.7);
+    this.squeal = this.loop("bandpass", 2600, 9);
     this.skid = this.loop("bandpass", 1500, 1.4);
     this.wind = this.loop("lowpass", 420, 0.3);
   }
@@ -64,7 +74,13 @@ export class Sound {
     return this.muted || this.hush.site || this.hush.ad ? 0 : 0.9;
   }
   private level() {
-    if (this.ctx) this.out.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
+    if (this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
+  }
+  /** From the settings. */
+  volumes(sounds: number, music: number) {
+    this.loud = sounds;
+    this.music.volume = music;
+    if (this.ctx) this.out.gain.setTargetAtTime(sounds, this.ctx.currentTime, 0.03);
   }
 
   pause(on: boolean) {
@@ -73,15 +89,17 @@ export class Sound {
     void (on ? this.ctx.suspend() : this.ctx.resume());
   }
 
-  drive(s: { speed: number; throttle: number; slide: number; grounded: boolean; boost: boolean }) {
+  drive(s: { speed: number; throttle: number; slide: number; grounded: boolean; boost: boolean; nitro?: boolean; braking?: boolean }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const k = Math.min(1.5, s.speed / 20);
+    const k = Math.min(1.9, s.speed / 20);
     this.engine.src.playbackRate.setTargetAtTime(0.62 + k * 1.35 + (s.throttle > 0 ? 0.18 : 0) + (s.grounded ? 0 : 0.35), t, 0.07);
     this.engine.gain.gain.setTargetAtTime(0.2 + (s.throttle > 0 ? 0.1 : 0) + k * 0.05, t, 0.08);
     this.engine.tone.frequency.setTargetAtTime(700 + k * 1500 + (s.boost ? 1400 : 0), t, 0.1);
     this.skid.gain.setTargetAtTime(s.grounded ? Math.min(0.2, Math.max(0, s.slide - 1.6) * 0.045) : 0, t, 0.05);
-    this.wind.gain.setTargetAtTime(Math.min(0.35, k * k * 0.16), t, 0.2);
+    this.wind.gain.setTargetAtTime(Math.min(0.5, k * k * 0.16 + (s.grounded ? 0 : 0.05)), t, 0.2);
+    this.jet.gain.setTargetAtTime(s.nitro ? 0.34 : 0, t, s.nitro ? 0.04 : 0.18);
+    this.squeal.gain.setTargetAtTime(s.braking && s.grounded && s.speed > 8 ? 0.1 : 0, t, 0.06);
   }
 
   horn(kind: HornId) {
@@ -109,6 +127,40 @@ export class Sound {
   fanfare(stars: number) {
     [0, 4, 7].forEach((n, i) => this.note(392 * 2 ** (n / 12), i * 0.12, 0.3, 0.1, "triangle", 5000));
     for (let s = 0; s < stars; s++) this.note(784 * 2 ** ([0, 4, 7][s]! / 12), 0.55 + s * 0.28, 0.5, 0.13, "triangle", 7000);
+  }
+  /** Nitro starts with a hiss and a deep push. */
+  nitro() {
+    this.burst(0.5, 300, 4800, 0.3, "bandpass");
+    this.note(70, 0, 0.4, 0.3, "sine", 700, 180);
+  }
+  /** The wheels leave the road. */
+  jump() {
+    this.burst(0.35, 420, 1900, 0.14, "bandpass");
+    this.note(220, 0, 0.22, 0.07, "triangle", 2600, 420);
+  }
+  gate(good = true) {
+    for (const [f, at] of [[659, 0], [988, 0.09], [1319, 0.18]] as const) this.note(good ? f : f / 2, at, 0.28, 0.11, "triangle", 6000);
+  }
+  /** A trick: higher with every step of the combo. */
+  trick(mult: number) {
+    const f = 587 * 2 ** (Math.min(9, mult - 1) / 12);
+    this.note(f, 0, 0.1, 0.09, "square", 3600);
+    this.note(f * 1.5, 0.07, 0.24, 0.09, "triangle", 6000);
+  }
+  bank(big: boolean) {
+    [0, 4, 7, 12, 16].slice(0, big ? 5 : 3).forEach((n, i) => this.note(523 * 2 ** (n / 12), i * 0.055, 0.25, 0.08, "triangle", 6000));
+  }
+  fall() {
+    this.note(620, 0, 0.7, 0.1, "triangle", 2600, 130);
+  }
+  flower() {
+    [0, 4, 7, 11, 14, 19].forEach((n, i) => this.note(659 * 2 ** (n / 12), i * 0.07, 0.5, 0.08, "triangle", 7000));
+  }
+  badge() {
+    for (const [n, at] of [[0, 0], [7, 0.1], [12, 0.2], [16, 0.3]] as const) for (const o of [1, 2]) this.note(440 * 2 ** (n / 12) * o, at, 0.5, 0.07 / o, "triangle", 6000);
+  }
+  click() {
+    this.note(880, 0, 0.05, 0.05, "triangle", 5000);
   }
   coin() {
     this.note(1318, 0, 0.09, 0.1, "square", 5000);

@@ -1,12 +1,34 @@
 /** Everything on the glass: map, money, goals, speech, results, garage, title and pause screens. */
-import { HORNS, PAINTS, type Save } from "../save";
+import type { Sound } from "../audio";
+import { BADGES, dailyTasks, dayOf, levelFrom, LIST, localBoard, totalScore, type Prize } from "../progress";
+import { HORNS, PAINTS, type Save, type Settings } from "../save";
 import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "../sim/plan";
 import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
 import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
+import { levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
+import { PARK_TASKS } from "../sim/sky/park";
+import type { StuntBook, StuntEvent } from "../sim/stunts";
+import { ownKey, SHELVES, VEHICLES, type Look } from "../vehicles";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium";
+export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings";
 export interface Dot { x: number; z: number; color: string; big?: boolean }
+export type Shelf = "vehicle" | "paint" | keyof Look | "parts" | "horn";
+const TABS: readonly [Shelf, string, string][] = [
+  ["vehicle", "Vehicles", "Each one drives differently in races and in the sky."], ["paint", "Paint", ""], ["wheels", "Wheels", ""], ["decal", "Roof art", ""], ["topper", "On top", ""], ["lights", "Lights", ""],
+  ["parts", "Upgrades", "For races and the sky. Rides always use the ordinary engine; only the nitro tank helps everywhere."], ["horn", "Horn", ""],
+];
+/** One finished run, for the results screen. */
+export interface SkyEnd { level: SkyLevel; time: number; best: number | null; record: boolean; medal: number; score: number; bestScore: number; combo: number; falls: number; coins: number; money: number; xp: number; news: string[]; next: SkyLevel | null }
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", name = "") => {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (name) e.className = name;
+  return e;
+};
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const MEDAL = ["No medal yet", "Bronze", "Silver", "Gold"];
 
 export class Hud {
   readonly pad = $("pad");
@@ -30,6 +52,8 @@ export class Hud {
   private lit = "";
   private goal = "";
   private money = 0;
+  private tank = -1;
+  private readonly tankBar = document.querySelector<HTMLElement>("#nitro u")!;
 
   constructor(private readonly plan: CityPlan) {
     this.mapImage = drawMap(plan);
@@ -37,7 +61,7 @@ export class Hud {
 
   screen(name: ScreenName) {
     document.body.dataset.screen = name;
-    for (const id of ["title", "pause", "garage", "result", "race", "podium"]) $(id).toggleAttribute("inert", name !== id);
+    for (const id of ["title", "pause", "garage", "result", "race", "podium", "sky", "skyend", "board", "settings"]) $(id).toggleAttribute("inert", name !== id);
     // A button that was just pressed must not react to Space or Enter while driving.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
@@ -47,9 +71,6 @@ export class Hud {
   }
   get isTouch() {
     return document.body.classList.contains("touch");
-  }
-  muted(on: boolean) {
-    for (const b of document.querySelectorAll<HTMLElement>("[data-mute] span")) b.textContent = on ? "Sound: off" : "Sound: on";
   }
   label(id: string, text: string) {
     $(id).textContent = text;
@@ -96,7 +117,9 @@ export class Hud {
     }));
   }
   purse(money: number) {
-    $("money").textContent = $("g-money").textContent = $("race-money").textContent = money.toLocaleString("en-IN");
+    const text = money.toLocaleString("en-IN");
+    $("money").textContent = text;
+    for (const e of document.querySelectorAll("[data-money]")) e.textContent = text;
     if (money > this.money) replay($("purse"), "up");
     this.money = money;
   }
@@ -143,54 +166,83 @@ export class Hud {
     this.screen("result");
   }
 
-  garage(save: Save, pick: (kind: "paint" | "horn", id: string) => void) {
-    const shelf = (id: string, kind: "paint" | "horn", list: readonly { id: string; name: string; price: number; body?: string; roof?: string }[], now: string) => $(id).replaceChildren(...list.map((q) => {
-      const b = document.createElement("button");
-      const owned = save.owned.includes(q.id);
-      b.setAttribute("aria-pressed", String(q.id === now));
-      if (q.body) {
-        const dot = document.createElement("i");
-        dot.style.background = `linear-gradient(${q.roof} 50%, ${q.body} 50%)`;
-        b.append(dot);
-      }
-      const t = document.createElement("span"), p = document.createElement("small");
-      t.textContent = q.name;
-      p.textContent = q.id === now ? "In use" : owned ? "Yours" : `₹${q.price.toLocaleString("en-IN")}`;
-      t.append(p);
-      b.append(t);
-      b.addEventListener("click", () => pick(kind, q.id));
-      return b;
-    }));
-    shelf("paints", "paint", PAINTS, save.paint);
-    shelf("horns", "horn", HORNS, save.horn);
+  /** Level and experience on the title screen, and a dot when a challenge of today is still open. */
+  driver(save: Save) {
+    const l = levelFrom(save.xp);
+    for (const e of document.querySelectorAll("[data-level]")) e.textContent = String(l.level);
+    for (const e of document.querySelectorAll("[data-xp]")) e.textContent = `${l.into.toLocaleString("en-IN")} / ${l.need.toLocaleString("en-IN")} XP`;
+    for (const e of document.querySelectorAll<HTMLElement>("[data-xpbar]")) e.style.width = `${(l.into / l.need) * 100}%`;
+    const paid = save.daily.day === dayOf() ? save.daily.paid : [], left = dailyTasks(dayOf()).filter((t) => !paid.includes(t.id)).length;
+    $("badge-dot").hidden = !left;
+    $("badge-dot").textContent = String(left);
     this.purse(save.money);
   }
 
-  /* ------------------------------------------------------------------ races */
+  /* ------------------------------------------------------------------ garage */
 
-  /** The line of the race on the round map. */
-  track: readonly { x: number; z: number }[] | null = null;
-
-  races(save: Save, go: (id: CupId) => void, buy: (id: PartId) => void) {
-    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", name = "") => {
-      const e = document.createElement(tag);
-      e.textContent = text;
-      if (name) e.className = name;
-      return e;
-    };
-    const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-    $("cups").replaceChildren(...CUPS.map((c, i) => {
-      const open = isOpen(c.id, save.cups), best = save.cups[c.id];
-      const box = el("article"), b = el("button", open ? "Start" : "Locked", "plain solid");
-      b.disabled = !open;
-      b.setAttribute("aria-label", `${open ? "Start" : "Locked"}: ${c.name}`);
-      b.addEventListener("click", () => go(c.id));
-      const text = el("div");
-      text.append(el("b", c.name), el("p", open ? c.about : `Finish in the first three in the ${CUPS[i - 1]!.name} to open it.`), el("small", `1st ${rupees(c.prize[0])} · 2nd ${rupees(c.prize[1])} · 3rd ${rupees(c.prize[2])}${best ? ` · Your best: ${nth(best)}` : ""}`));
-      box.append(text, b);
-      return box;
+  tab: Shelf = "vehicle";
+  garage(save: Save, pick: (kind: Shelf, id: string) => void) {
+    $("g-tabs").replaceChildren(...TABS.map(([id, name]) => {
+      const b = el("button", name);
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(id === this.tab));
+      b.addEventListener("click", () => {
+        this.tab = id;
+        this.garage(save, pick);
+        $("garage").querySelector(".plate")!.scrollTop = 0;
+      });
+      return b;
     }));
-    $("parts").replaceChildren(...PARTS.map((p) => {
+    const kind = this.tab;
+    $("g-note").textContent = TABS.find((t) => t[0] === kind)![2];
+    const level = levelFrom(save.xp).level;
+    const item = (q: { id: string; name: string; price: number }, now: boolean, owned: boolean, before?: HTMLElement, after?: HTMLElement) => {
+      const b = el("button"), t = el("span", q.name);
+      b.setAttribute("aria-pressed", String(now));
+      t.append(el("small", now ? "In use" : owned ? "Yours" : rupees(q.price)));
+      if (before) b.append(before);
+      b.append(t);
+      if (after) b.append(after);
+      if (!owned && save.money < q.price) b.classList.add("poor");
+      b.addEventListener("click", () => pick(kind, q.id));
+      return b;
+    };
+    const dot = (css: string) => {
+      const i = el("i");
+      i.style.background = css;
+      return i;
+    };
+    const shelf = $("g-shelf");
+    shelf.classList.toggle("wide", kind === "vehicle" || kind === "parts");
+    if (kind === "vehicle") shelf.replaceChildren(...VEHICLES.map((q) => {
+      const owned = save.vehicles.includes(q.id), locked = !owned && level < q.level, bars = el("span", "", "bars");
+      const bar = (name: string, v: number) => {
+        const i = el("i"), u = el("u");
+        u.style.width = `${Math.max(6, Math.min(100, v))}%`;
+        i.append(u);
+        bars.append(el("small", name), i);
+      };
+      bar("Speed", 40 + (q.top - 1) * 420);
+      bar("Power", 40 + (q.power - 1) * 200);
+      bar("Grip", 40 + (q.grip - 1) * 320);
+      bar("Air", 40 + (q.air - 1) * 150);
+      bar("Landing", 30 + q.spring * 90);
+      const b = item(q, save.vehicle === q.id, owned, undefined, bars);
+      b.querySelector("span")!.append(el("em", q.about));
+      if (locked) {
+        b.disabled = true;
+        b.querySelector("small")!.textContent = `Opens at level ${q.level} · ${rupees(q.price)}`;
+      }
+      return b;
+    }));
+    else if (kind === "paint") shelf.replaceChildren(...PAINTS.map((q) => item(q, q.id === save.paint, save.owned.includes(q.id), dot(`linear-gradient(${q.roof} 50%, ${q.body} 50%)`))));
+    else if (kind === "horn") shelf.replaceChildren(...HORNS.map((q) => item(q, q.id === save.horn, save.owned.includes(q.id))));
+    else if (kind === "parts") shelf.replaceChildren(...this.parts(save, (id) => pick("parts", id)));
+    else shelf.replaceChildren(...SHELVES[kind].map((q) => item(q, save.look[kind] === q.id, q.price === 0 || save.owned.includes(ownKey(kind, q.id)), q.color ? dot(q.color) : undefined)));
+    this.purse(save.money);
+  }
+  private parts(save: Save, buy: (id: PartId) => void) {
+    return PARTS.map((p) => {
       const level = save.tune[p.id], price = p.prices[level];
       const box = el("article"), text = el("div"), dots = el("span", "", "dots");
       dots.append(...Array.from({ length: LEVELS }, (_, i) => el("i", "", i < level ? "on" : "")));
@@ -203,7 +255,27 @@ export class Hud {
       b.addEventListener("click", () => buy(p.id));
       box.append(text, b);
       return box;
+    });
+  }
+
+  /* ------------------------------------------------------------------ races */
+
+  /** The line of the race on the round map. */
+  track: readonly { x: number; z: number }[] | null = null;
+
+  races(save: Save, go: (id: CupId) => void, buy: (id: PartId) => void) {
+    $("cups").replaceChildren(...CUPS.map((c, i) => {
+      const open = isOpen(c.id, save.cups), best = save.cups[c.id];
+      const box = el("article"), b = el("button", open ? "Start" : "Locked", "plain solid");
+      b.disabled = !open;
+      b.setAttribute("aria-label", `${open ? "Start" : "Locked"}: ${c.name}`);
+      b.addEventListener("click", () => go(c.id));
+      const text = el("div");
+      text.append(el("b", c.name), el("p", open ? c.about : `Finish in the first three in the ${CUPS[i - 1]!.name} to open it.`), el("small", `1st ${rupees(c.prize[0])} · 2nd ${rupees(c.prize[1])} · 3rd ${rupees(c.prize[2])}${best ? ` · Your best: ${nth(best)}` : ""}`));
+      box.append(text, b);
+      return box;
     }));
+    $("parts").replaceChildren(...this.parts(save, buy));
     this.purse(save.money);
   }
   raceBar(r: Race | null) {
@@ -224,7 +296,7 @@ export class Hud {
     this.place.textContent = text;
     replay(this.place);
   }
-  podium(r: Race, prize: number, opened: string) {
+  podium(r: Race, prize: number, opened: string, more: string) {
     const place = r.order().indexOf(r.me) + 1;
     $("p-title").textContent = place === 1 ? "You won!" : place <= 3 ? `${nth(place)} place!` : "You lost this one";
     $("p-text").textContent = opened || (place === 1 ? `${r.cup.name} is yours.` : place <= 3 ? "A medal! One more try for the gold?" : "Finish in the first three to win money. A better engine helps.");
@@ -237,10 +309,11 @@ export class Hud {
       return li;
     }));
     $("p-prize").textContent = prize ? `+ ₹${prize.toLocaleString("en-IN")}` : "No prize this time";
+    $("p-best").textContent = more;
     this.screen("podium");
   }
 
-  update(dt: number, p: { x: number; z: number; heading: number; speed: number; drift: number; level: 0 | 1 | 2; drifting: boolean; boosting: boolean }, dots: readonly Dot[], city = true) {
+  update(dt: number, p: { x: number; z: number; heading: number; speed: number; drift: number; level: 0 | 1 | 2; drifting: boolean; boosting: boolean; tank: number; burning: boolean }, dots: readonly Dot[], city = true) {
     const kmh = Math.round(p.speed * 3.6);
     if (kmh !== this.shown) {
       this.shown = kmh;
@@ -254,6 +327,12 @@ export class Hud {
       this.charge.dataset.level = String(p.level);
       this.charge.classList.toggle("show", p.drifting);
     }
+    const tank = Math.round(p.tank * 100);
+    if (tank !== this.tank) {
+      this.tank = tank;
+      this.tankBar.style.width = `${tank}%`;
+    }
+    $("nitro").classList.toggle("burn", p.burning);
     if (this.tipTimer > 0 && (this.tipTimer -= dt) <= 0) this.tip.classList.remove("on");
     if (this.speechTimer > 0 && (this.speechTimer -= dt) <= 0) this.speech.classList.remove("on");
     if (city) this.whereAmI(dt, p.x, p.z);
@@ -262,6 +341,193 @@ export class Hud {
       this.mapTimer = 1 / 20;
       this.drawMini(p.x, p.z, p.heading, dots);
     }
+  }
+
+  /* --------------------------------------------------------------------- sky */
+
+  /** Roads for the round map while you are in the sky. */
+  sky: { lines: readonly { w: number; flat: boolean; p: readonly { x: number; z: number }[] }[] } | null = null;
+
+  skyBar(d: { name: string; time: string; gates: string; score: number } | null) {
+    $("skybar").hidden = !d;
+    document.body.classList.toggle("skying", !!d);
+    if (!d) return;
+    set("sb-name", d.name);
+    set("sb-time", d.time);
+    set("sb-gates", d.gates);
+    set("sb-score", `${d.score.toLocaleString("en-IN")} pts`);
+  }
+  split(n: number, all: number, time: number) {
+    const e = $("split");
+    e.firstElementChild!.textContent = clock2(time);
+    e.lastElementChild!.textContent = n === all ? "Finish" : `Gate ${n} of ${all}`;
+    replay(e);
+  }
+  fade(on: boolean) {
+    $("fade").classList.toggle("on", on);
+  }
+  /** A trick, a banked combo or a lost one. */
+  stunt(e: StuntEvent, sound?: Sound) {
+    const list = $("tricks"), p = el("p");
+    if (e.type === "trick") {
+      p.append(el("b", e.trick.text), el("span", `+${e.trick.points}`));
+      if (e.trick.kind === "flip" || e.trick.kind === "roll" || e.trick.points >= 400) p.className = "great";
+      if (e.trick.points >= 100) sound?.trick(e.mult);
+    } else if (e.type === "bank") {
+      if (e.points < 150) return;
+      p.append(el("b", e.mult > 1 ? `Combo ×${e.mult}` : "Landed"), el("span", `+${e.points.toLocaleString("en-IN")}`));
+      p.className = "bank";
+      sound?.bank(e.points > 3000);
+    } else {
+      p.append(el("b", "Combo lost"), el("span", `−${e.points.toLocaleString("en-IN")}`));
+      p.className = "lost";
+    }
+    list.prepend(p);
+    while (list.children.length > 4) list.lastChild!.remove();
+    setTimeout(() => p.remove(), 1900);
+  }
+  combo(b: StuntBook | null) {
+    const on = !!b && b.tricks > 0 && b.pending >= 100;
+    $("combo").classList.toggle("on", on);
+    if (!on) return;
+    set("cb-points", b.pending.toLocaleString("en-IN"));
+    if ($("cb-mult").textContent !== `×${b.mult}`) {
+      set("cb-mult", `×${b.mult}`);
+      replay($("cb-mult"));
+    }
+    $("cb-left").style.width = `${Math.max(0, Math.min(1, b.left / 4)) * 100}%`;
+  }
+  /** Something was won: a card at the edge that goes away by itself. */
+  prize(p: Prize) {
+    const box = el("div", "", p.kind), t = el("p"), pay = [p.money ? rupees(p.money) : "", p.xp ? `${p.xp} XP` : ""].filter(Boolean).join(" · ");
+    t.append(el("small", p.kind === "badge" ? "Achievement" : p.kind === "daily" ? "Today's challenge" : "Level up"), el("b", p.kind === "daily" ? p.text : p.name), el("span", pay));
+    box.append(t);
+    $("prizes").append(box);
+    setTimeout(() => box.classList.add("gone"), 4200);
+    setTimeout(() => box.remove(), 4700);
+  }
+
+  levels(save: Save, go: (id: SkyLevelId | "park") => void) {
+    const done = Object.keys(save.sky.best);
+    $("sky-park-info").textContent = `${save.sky.tasks.length} of ${PARK_TASKS.length} challenges · ${save.sky.flowers.filter((f) => f.startsWith("park:")).length} marigolds`;
+    $("sky-park").onclick = () => go("park");
+    $("sky-levels").replaceChildren(...SKY_LEVELS.map((l, i) => {
+      const open = levelOpen(l.id, done), best = save.sky.best[l.id], b = el("button", "", `lv ${l.light}`);
+      b.disabled = !open;
+      const head = el("span", "", "head"), hard = el("span", "", "hard");
+      head.append(el("i", String(i + 1)), el("b", l.name));
+      hard.append(...Array.from({ length: 5 }, (_, k) => el("u", "", k < l.hard ? "on" : "")));
+      hard.setAttribute("role", "img");
+      hard.setAttribute("aria-label", `Difficulty ${l.hard} of 5`);
+      const flowers = save.sky.flowers.filter((f) => f.startsWith(`${l.id}:`)).length;
+      b.append(head, el("span", open ? l.about : `Finish ${SKY_LEVELS[i - 1]!.name} to open it.`, "about"), hard);
+      const foot = el("small", best ? `${clock2(best.time)} · ${best.score.toLocaleString("en-IN")} pts${flowers ? ` · ${flowers} ✿` : ""}` : open ? `Gold under ${clock2(l.times[0])}` : "Locked");
+      if (best) foot.prepend(el("em", MEDAL[best.medal], `medal m${best.medal}`));
+      b.append(foot);
+      b.addEventListener("click", () => go(l.id));
+      return b;
+    }));
+    this.purse(save.money);
+  }
+  skyEnd(r: SkyEnd) {
+    $("se-title").textContent = `${r.level.name} done!`;
+    $("se-medal").className = `medal m${r.medal}`;
+    $("se-medal").textContent = r.medal ? `${MEDAL[r.medal]} medal` : `Bronze needs ${clock2(r.level.times[2])}`;
+    const row = (name: string, value: string, good = false) => {
+      const d = el("div");
+      d.append(el("dt", name), el("dd", value, good ? "new" : ""));
+      return d;
+    };
+    $("se-list").replaceChildren(
+      row("Time", clock2(r.time), r.record), row("Best time", r.best ? clock2(r.best) : "–"), row("Stunt score", r.score.toLocaleString("en-IN"), r.score > 0 && r.score >= r.bestScore), row("Best score", r.bestScore.toLocaleString("en-IN")),
+      row("Best combo", r.combo.toLocaleString("en-IN")), row("Coins", String(r.coins)), row("Falls", String(r.falls)),
+    );
+    $("se-pay").textContent = `+ ${rupees(r.money)}  ·  + ${r.xp} XP`;
+    $("se-new").replaceChildren(...r.news.map((n) => el("li", n)));
+    $("se-next").hidden = !r.next;
+    $("se-next").textContent = r.next ? `Next: ${r.next.name}` : "";
+    this.screen("skyend");
+  }
+
+  board(save: Save) {
+    const day = dayOf(), here = save.daily.day === day;
+    $("b-daily").replaceChildren(...dailyTasks(day).map((t) => {
+      const now = here ? Math.min(t.goal, Math.floor(save.daily.counts[t.count] ?? 0)) : 0, paid = here && save.daily.paid.includes(t.id), li = el("li", "", paid ? "done" : ""), bar = el("i"), u = el("u");
+      u.style.width = `${(paid ? 1 : now / t.goal) * 100}%`;
+      bar.append(u);
+      li.append(el("b", t.text), bar, el("small", paid ? "Done" : `${now.toLocaleString("en-IN")} / ${t.goal.toLocaleString("en-IN")} · ${rupees(t.money)} · ${t.xp} XP`));
+      return li;
+    }));
+    $("b-badges").replaceChildren(...BADGES.map((b) => {
+      const won = save.badges.includes(b.id), li = el("li", "", won ? "done" : "");
+      li.append(el("b", b.name), el("small", won ? b.text : `${b.text} · ${rupees(b.money)}`));
+      return li;
+    }));
+    const pair = (name: string, value: string) => {
+      const d = el("div");
+      d.append(el("dt", name), el("dd", value));
+      return d;
+    };
+    const t = save.total, r = save.records;
+    $("b-total").replaceChildren(pair("All best scores", totalScore(save).toLocaleString("en-IN")), pair("Top speed", `${Math.round(r.speed * 3.6)} km/h`), pair("Longest jump", `${Math.round(r.jump)} m`), pair("Flips and rolls", String(t.flips)), pair("Drift", `${(t.drift / 1000).toFixed(1)} km`), pair("Passengers", String(t.rides)), pair("Marigolds", String(save.sky.flowers.length)));
+    const board = localBoard(save), box = $("b-records");
+    box.replaceChildren();
+    const list = (name: string, key: string, show: (v: number) => string) => {
+      const rows = board.top(key);
+      if (!rows.length) return;
+      const ol = el("ol");
+      ol.append(...rows.slice(0, 3).map((q) => {
+        const li = el("li");
+        li.append(el("span", show(q.value)), el("small", q.on));
+        return li;
+      }));
+      box.append(el("h4", name), ol);
+    };
+    const points = (v: number) => `${v.toLocaleString("en-IN")} pts`;
+    for (const c of CUPS) list(c.name, LIST.race(c.id), clock2);
+    list("Best combos", LIST.combo, points);
+    for (const l of SKY_LEVELS) {
+      list(`${l.name}: time`, LIST.time(l.id), clock2);
+      list(`${l.name}: score`, LIST.score(l.id), points);
+    }
+    if (!box.children.length) box.append(el("p", "Finish a race or a stunt level, and your best results stand here.", "note"));
+    this.purse(save.money);
+  }
+
+  settings(save: Save, change: (f: (s: Settings, save: Save) => void) => void, muted: boolean, mute: () => void) {
+    const q = save.settings, rows: HTMLElement[] = [];
+    const row = (name: string, ...body: HTMLElement[]) => {
+      const d = el("div", "", "s-row"), b = el("div", "", "s-pick");
+      b.append(...body);
+      d.append(el("span", name), b);
+      rows.push(d);
+    };
+    const pick = <T extends string | number | boolean>(name: string, now: T, all: readonly (readonly [T, string])[], set1: (v: T) => void) => row(name, ...all.map(([v, text]) => {
+      const b = el("button", text);
+      b.setAttribute("aria-pressed", String(v === now));
+      b.addEventListener("click", () => set1(v));
+      return b;
+    }));
+    const slide = (name: string, now: number, set1: (v: number) => void) => {
+      const i = el("input");
+      i.type = "range";
+      i.min = "0";
+      i.max = "100";
+      i.step = "5";
+      i.value = String(Math.round(now * 100));
+      i.setAttribute("aria-label", name);
+      i.addEventListener("input", () => set1(Number(i.value) / 100));
+      row(name, i);
+    };
+    pick("Graphics", save.quality, [["auto", "Auto"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]], (v) => change((_, s) => (s.quality = v)));
+    pick("Time of day", q.city, [["day", "Afternoon"], ["sunset", "Sunset"], ["night", "Night"]], (v) => change((s) => (s.city = v)));
+    pick("Camera", q.camera, [["third", "Behind"], ["first", "Driver's seat"]], (v) => change((s) => (s.camera = v)));
+    pick("Distance", q.distance, [[0, "Near"], [1, "Normal"], [2, "Far"]], (v) => change((s) => (s.distance = v)));
+    pick("Camera shake", q.shake, [[true, "On"], [false, "Off"]], (v) => change((s) => (s.shake = v)));
+    pick("Sound", !muted, [[true, "On"], [false, "Off"]], (v) => v === muted && mute());
+    slide("Sounds", q.sound, (v) => change((s) => (s.sound = v)));
+    slide("Music", q.music, (v) => change((s) => (s.music = v)));
+    $("s-rows").replaceChildren(...rows);
   }
 
   private whereAmI(dt: number, x: number, z: number) {
@@ -297,12 +563,25 @@ export class Hud {
     g.clip();
     g.fillStyle = "#c99a66";
     g.fillRect(0, 0, s, s);
-    const k = s / 190;
+    const sky = this.sky, k = s / (sky ? 400 : 190);
     g.translate(s / 2, s * 0.6);
     g.scale(k, k);
     // The map turns, so "up" is always the way you are facing.
     g.rotate(heading + Math.PI);
     g.drawImage(this.mapImage, -x - 260, -z - 260, 520, 520);
+    if (sky) {
+      // The city is far below; the roads in the sky are bright.
+      g.fillStyle = "rgb(60 24 60 / 0.62)";
+      g.fillRect(-400, -400, 800, 800);
+      for (const [color, more] of [["#a3222c", 5], ["#ffd23f", 0]] as const) for (const l of sky.lines) {
+        g.beginPath();
+        l.p.forEach((q, i) => (i ? g.lineTo(q.x - x, q.z - z) : g.moveTo(q.x - x, q.z - z)));
+        g.strokeStyle = l.flat && !more ? "#f0a51e" : color;
+        g.lineWidth = (l.flat ? l.w * 2 : 9) + more;
+        g.lineJoin = "round";
+        g.stroke();
+      }
+    }
     if (this.track) {
       g.beginPath();
       this.track.forEach((q, i) => (i ? g.lineTo(q.x - x, q.z - z) : g.moveTo(q.x - x, q.z - z)));
@@ -319,15 +598,15 @@ export class Hud {
       // Things outside the map are shown at its edge.
       let dx = d.x - x, dz = d.z - z;
       const a = heading + Math.PI, ca = Math.cos(a), sa = Math.sin(a);
-      const sx = dx * ca - dz * sa, sy = dx * sa + dz * ca + 19;
-      const l = Math.hypot(sx, sy), m = 84;
+      const sx = dx * ca - dz * sa, sy = dx * sa + dz * ca + (sky ? 40 : 19);
+      const l = Math.hypot(sx, sy), m = sky ? 176 : 84;
       if (l > m) {
-        const ex = (sx / l) * m, ey = (sy / l) * m - 19;
+        const ex = (sx / l) * m, ey = (sy / l) * m - (sky ? 40 : 19);
         dx = ex * ca + ey * sa;
         dz = -ex * sa + ey * ca;
       }
       g.beginPath();
-      g.arc(dx, dz, d.big ? 7.5 : 5, 0, Math.PI * 2);
+      g.arc(dx, dz, (d.big ? 7.5 : 5) * (sky ? 2 : 1), 0, Math.PI * 2);
       g.fillStyle = d.color;
       g.strokeStyle = "#5a0f16";
       g.lineWidth = 2;
@@ -354,6 +633,8 @@ export class Hud {
 }
 
 const nth = (n: number) => `${n}${["st", "nd", "rd"][n - 1] ?? "th"}`;
+/** With hundredths, for records. */
+export const clock2 = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 function set(id: string, text: string) {
   const e = $(id);

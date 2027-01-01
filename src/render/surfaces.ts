@@ -33,6 +33,9 @@ export const U = {
   uFogSun: { value: new Color() },
   /** x: how thick, y: how fast it thins out with height. */
   uFog: { value: new Vector2(0.004, 0.02) },
+  /** Light along the edges of the sky roads, and the arrows on them. */
+  uNeon: { value: new Color(0, 0, 0) },
+  uNeon2: { value: new Color(1, 0.4, 0.05) },
 } satisfies Record<string, IUniform>;
 
 /** Where a thing exists: everywhere, only inside the memory, or only outside it. */
@@ -117,6 +120,10 @@ const PARS = /* glsl */ `
 uniform sampler2D uDetail, uWall, uLamps;
 uniform vec2 uLampPower, uLit, uFog; uniform float uWater;
 uniform vec3 uSunDir, uFogColor, uFogSun; uniform float uPaint, uPaintFrom;
+#ifdef TRACK
+  // Metres to the right, metres along, half the width, and what is painted here.
+  varying vec4 vDeck; uniform vec3 uNeon, uNeon2;
+#endif
 varying vec4 vSurf; varying vec3 vW; varying vec3 vWN;
 float gRough, gMetal, gBump; vec3 gGlow; float gIn, gPaint;
 vec2 mapUv(vec2 p){ return p / ${(MAP_HALF * 2).toFixed(1)} + 0.5; }
@@ -213,6 +220,56 @@ void paintSurface(inout vec3 col) {
     gGlow = col * uFogSun * (0.1 + pow(max(dot(normalize(vW - cameraPosition), uSunDir), 0.0), 3.0) * 1.1);
   } else if (kind == 6.0) {
     gGlow = col * vSurf.w * 9.0;
+  #ifdef TRACK
+  } else if (kind == 9.0) {
+    // The deck of a sky road. Its pattern follows the road, also upside down in a loop.
+    float u = vDeck.x, s = vDeck.y, e = vDeck.z - abs(u), what = floor(vDeck.w + 0.5);
+    vec2 q = vec2(u, s);
+    vec4 a = texture2D(uDetail, q * 0.33), b = texture2D(uDetail, q * 0.031), f = texture2D(uDetail, q * 1.6);
+    float blur = clamp(far * 0.004, 0.01, 0.4), near1 = smoothstep(260.0, 60.0, far);
+    vec3 c = vec3(0.118, 0.112, 0.125) * (0.66 + 0.4 * a.g + 0.45 * f.r) * (0.78 + 0.5 * b.g);
+    vec3 line = vec3(0.86, 0.8, 0.62) * (0.75 + 0.3 * f.r);
+    gRough = 0.84 - 0.22 * f.r; gBump = f.r * 0.01 + a.r * 0.005;
+    if (what == 4.0) {
+      // Old planks with gaps.
+      vec2 pl = vec2(u * 0.4, s * 1.55); float id = floor(pl.y); float gap = smoothstep(0.0, 0.07, fract(pl.y)) * smoothstep(1.0, 0.93, fract(pl.y));
+      c = vec3(0.4, 0.23, 0.115) * (0.62 + 0.6 * hash1(vec2(id, 3.0))) * (0.7 + 0.55 * texture2D(uDetail, vec2(u * 0.12, s * 1.3)).r) * mix(1.0, 0.25 + 0.75 * gap, near1);
+      gRough = 0.9; gBump = gap * 0.02;
+    } else if (what == 3.0) {
+      // A festival square: stone tiles and a giant rangoli.
+      vec2 g = q * 0.5; vec2 m = fract(g); float edge = smoothstep(0.0, 0.03, min(min(m.x, 1.0 - m.x), min(m.y, 1.0 - m.y)));
+      c = mix(vec3(0.5, 0.3, 0.2), vec3(0.56, 0.42, 0.28), hash1(floor(g))) * (0.72 + 0.4 * b.g) * (0.85 + 0.25 * f.r) * mix(1.0, 0.6 + 0.4 * edge, near1);
+      float r = length(q), t = atan(q.y, q.x), R = min(vDeck.z, 34.0) * 0.74;
+      for (int i = 0; i < 4; i++) {
+        float k = float(i), n = 8.0 + k * 4.0, rad = R * (1.0 - k * 0.22);
+        float petal = rad * (0.9 + 0.1 * abs(cos(t * n * 0.5 + k)));
+        vec3 dye = i == 0 ? vec3(0.72, 0.08, 0.12) : i == 1 ? vec3(0.95, 0.55, 0.05) : i == 2 ? vec3(0.05, 0.42, 0.42) : vec3(0.86, 0.14, 0.4);
+        c = mix(c, dye * (0.7 + 0.5 * a.g), smoothstep(blur, 0.0, r - petal) * 0.82);
+        c = mix(c, vec3(0.92, 0.88, 0.76), smoothstep(blur + 0.12, 0.05, abs(r - petal) - 0.1) * 0.9);
+      }
+      gRough = 0.75;
+    } else {
+      float dash = smoothstep(0.1 + blur * 0.3, 0.07, abs(u)) * step(fract(s / 7.0), 0.5);
+      float rim = smoothstep(0.14, 0.08, abs(e - 1.0));
+      c = mix(c, line, max(dash, rim) * 0.9);
+      if (what == 1.0) {
+        // Arrows run towards the ramp.
+        float k = fract((s + abs(u) * 0.95) / 4.6), on = smoothstep(0.0, 0.03, k) * smoothstep(0.42, 0.39, k) * smoothstep(1.5, 1.7, e);
+        float run = pow(0.5 + 0.5 * sin((s + abs(u) * 0.95) * 0.34 - uTime * 9.0), 3.0);
+        c = mix(c, vec3(0.95, 0.5, 0.06), on); gGlow += uNeon2 * on * (0.22 + run * 0.9);
+      } else if (what == 2.0) {
+        // Landing zone: wide bars and a light edge.
+        float k = step(0.5, fract((s + u) / 5.0)) * smoothstep(1.5, 1.7, e) * smoothstep(3.6, 3.4, e);
+        c = mix(c, vec3(0.9, 0.62, 0.1), k * 0.9);
+      }
+    }
+    if (what != 3.0 || e < 1.2) {
+      float kerb = smoothstep(0.62, 0.58, e);
+      c = mix(c, mix(col, vec3(0.9, 0.84, 0.7), step(0.5, fract(s / 3.0))) * (0.8 + 0.3 * a.g), kerb);
+      gGlow += uNeon * smoothstep(0.13, 0.05, abs(e - 0.72)) * (0.8 + 0.35 * sin(s * 0.08 - uTime * 3.0));
+    }
+    col = c;
+  #endif
   } else if (kind >= 10.0) {
     vec4 a = texture2D(uDetail, uv * 0.33);
     vec4 b = texture2D(uDetail, uv * 0.031);
@@ -413,6 +470,8 @@ export interface SurfaceOptions {
   transparent?: boolean;
   /** Keeps its own colours in every world (the rickshaw and the people in it). */
   keep?: boolean;
+  /** A road in the sky: its geometry says where on the road every point is. */
+  track?: boolean;
   /** For things in a memory: 0 grows inside the wave, 1 shrinks inside it, 2 stays. */
   leaving?: { value: number };
 }
@@ -426,6 +485,7 @@ function defines(o: SurfaceOptions): Record<string, string | number> {
   if (o.sway) d.SWAY = o.sway.toFixed(3);
   if (!o.low) d.FINE = 1;
   if (o.keep) d.KEEP = 1;
+  if (o.track) d.TRACK = 1;
   return d;
 }
 const HEAD = /* glsl */ `
@@ -451,7 +511,7 @@ export function surface(o: SurfaceOptions = {}): MeshStandardMaterial {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, { uSide: o.leaving ?? ARRIVE });
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\n${HEAD}\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vW; varying vec3 vWN;`)
+      .replace("#include <common>", `#include <common>\n${HEAD}\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vW; varying vec3 vWN;${o.track ? " attribute vec4 deck; varying vec4 vDeck;" : ""}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>\n${MOVE}`)
       .replace("#include <color_vertex>", o.tint
         ? `#include <color_vertex>
@@ -465,7 +525,7 @@ export function surface(o: SurfaceOptions = {}): MeshStandardMaterial {
           #ifdef USE_INSTANCING
             wp = instanceMatrix * wp; wn = mat3(instanceMatrix) * wn;
           #endif
-          vW = (modelMatrix * wp).xyz; vWN = normalize(mat3(modelMatrix) * wn); vSurf = surf;
+          vW = (modelMatrix * wp).xyz; vWN = normalize(mat3(modelMatrix) * wn); vSurf = surf;${o.track ? " vDeck = deck;" : ""}
         }`);
     s.fragmentShader = s.fragmentShader
       .replace("#include <normal_fragment_begin>", o.cutout ? "#include <normal_fragment_begin>\n  normal = normalize(vNormal);" : "#include <normal_fragment_begin>")
@@ -481,7 +541,7 @@ export function surface(o: SurfaceOptions = {}): MeshStandardMaterial {
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>\n  gl_FragColor.rgb = waveEdge(haze(gl_FragColor.rgb));");
   };
   // Materials with different options must not share a compiled program.
-  const key = JSON.stringify([o.role, o.city, o.pivot, o.limbs, o.sway, o.tint, o.cutout, o.clearcoat, o.low, !!o.map, o.keep]);
+  const key = JSON.stringify([o.role, o.city, o.pivot, o.limbs, o.sway, o.tint, o.cutout, o.clearcoat, o.low, !!o.map, o.keep, o.track]);
   m.customProgramCacheKey = () => key;
   m.envMapIntensity = 1;
   return m;

@@ -1,5 +1,7 @@
 /** The star of the game: a proud, painted, flower-covered auto-rickshaw. */
-import { Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PointLight, SpotLight, DoubleSide, type Texture } from "three";
+import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, PointLight, ShaderMaterial, SpotLight, DoubleSide, type Texture } from "three";
+import { PLAIN_LOOK, LIGHTS, WHEELS, type Look, type VehicleId } from "../vehicles";
+import { dialAngle, dialArt, KITS, roofArt, roofPatch, TOPS } from "./kit";
 import { Geo, glow, rgb, S, shade, type P3, type RGB } from "./geo";
 import { Actor } from "./people";
 import { surface } from "./surfaces";
@@ -27,15 +29,38 @@ export class RickshawModel {
   private readonly lift = new PointLight("#ffd9a8", 0, 9, 1.4);
   private readonly glossy;
   private readonly soft;
-  private spin = 0;
+  /** How far the front and back wheels have turned. */
+  private readonly spin = [0, 0];
   private swing = 0;
   private swingV = 0;
+  /** Carries the body: big wheels lift it. */
+  private readonly chassis = new Group();
+  private readonly top = new Group();
+  private readonly cockpit = new Group();
+  private readonly needle: Mesh;
+  private readonly hands: Mesh;
+  private readonly shine: ShaderMaterial;
+  private readonly pool: Mesh;
+  private kit: VehicleId = "classic";
+  private look: Look = { ...PLAIN_LOOK };
+  private paint: Paint;
 
   constructor(private readonly art: { back: Texture; side: Texture; flap: Texture }, private readonly low: boolean, paint: Paint, rival = false) {
     this.glossy = surface({ clearcoat: 1, low, keep: true });
     this.soft = surface({ low, keep: true });
-    this.body.add(this.shellSpot);
-    this.setPaint(paint);
+    this.paint = paint;
+    // Light under the floor: a soft pool on the road.
+    this.shine = new ShaderMaterial({
+      transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { c: { value: new Color(0, 0, 0) } },
+      vertexShader: "varying vec2 u; void main(){ u = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: "varying vec2 u; uniform vec3 c; void main(){ float a = smoothstep(1.0, 0.1, length(u)); gl_FragColor = vec4(c * a * a, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+    });
+    this.pool = new Mesh(new PlaneGeometry(3.6, 5.2).rotateX(-Math.PI / 2).translate(0, 0.05, 0), this.shine);
+    this.pool.renderOrder = 4;
+    this.pool.visible = false;
+    this.root.add(this.pool);
+    this.body.add(this.shellSpot, this.top);
+    this.build();
 
     const glass = new Geo();
     glass.skin([[[0.5, 1.13, 1.0], [0.2, 1.14, 1.09], [-0.2, 1.14, 1.09], [-0.5, 1.13, 1.0]], [[0.56, 1.7, 0.76], [0.22, 1.72, 0.84], [-0.22, 1.72, 0.84], [-0.56, 1.7, 0.76]]].map((r) => r.map((p): P3 => [-p[0]!, p[1]!, p[2]!])), () => CREAM);
@@ -91,21 +116,77 @@ export class RickshawModel {
     this.bars.add(new Mesh(h.build(), this.soft));
     this.bars.position.set(0, 1.1, 0.68);
     this.body.add(this.bars);
+    // What the driver sees: two hands on the bars and a round speedometer behind them.
+    const hands = new Geo(), skin = rgb("#9a6240"), sleeve = rgb("#c98f4a");
+    hands.s = S.cloth;
+    for (const s of [-1, 1]) {
+      hands.tube([[s * 0.33, -0.2, -0.52], [s * 0.34, -0.06, -0.3], [s * 0.32, 0.03, -0.1]], [0.062, 0.055, 0.042], 10, sleeve);
+      hands.as(S.skin, () => {
+        hands.ball(s * 0.315, 0.045, -0.04, 0.045, 0.036, 0.055, skin, 12);
+        for (let k = 0; k < 4; k++) hands.ball(s * (0.28 + k * 0.022), 0.05, 0.0, 0.013, 0.02, 0.026, skin, 7);
+      });
+    }
+    this.hands = new Mesh(hands.build(), this.soft);
+    this.hands.visible = false;
+    this.bars.add(this.hands);
+    const face = new Geo(), rim = new Geo(), point = new Geo();
+    face.s = S.plastic;
+    face.card([0, 0, 0], [-0.088, 0, 0], [0, 0.088, 0], [0, 0, -1], [1, 1, 1], [0, 1, 1, 0]);
+    rim.s = S.brass;
+    rim.tube(Array.from({ length: 29 }, (_, i): P3 => [Math.cos((i / 28) * 6.283) * 0.09, Math.sin((i / 28) * 6.283) * 0.09, 0]), 0.011, 8, GOLD);
+    rim.as(S.plastic, () => rim.ball(0, 0, 0.04, 0.088, 0.088, 0.035, BLACK, 18));
+    point.s = glow(0.12);
+    point.tri([-0.007, -0.016, -0.006], [0, 0.07, -0.006], [0.007, -0.016, -0.006], RED, true);
+    point.ball(0, 0, -0.006, 0.011, 0.011, 0.006, BLACK, 10);
+    this.needle = new Mesh(point.build(), this.soft);
+    if (!rival) this.cockpit.add(new Mesh(face.build({ uv: true }), surface({ map: dialArt(), cutout: true, low, keep: true })), new Mesh(rim.build(), this.soft), this.needle);
+    this.cockpit.position.set(0, 1.215, 0.79);
+    this.cockpit.rotation.x = 0.42;
+    this.cockpit.visible = false;
+    this.body.add(this.cockpit);
     this.seat.position.set(0, 0.0, -0.66);
     this.body.add(this.seat);
     this.lift.position.set(0, 2.6, -3.4);
-    this.root.add(this.body, this.front);
+    this.chassis.add(this.body);
+    this.root.add(this.chassis, this.front);
     if (!rival) this.root.add(this.lift);
   }
 
   setPaint(p: Paint) {
-    for (const g of [this.shellSpot, this.front]) {
+    this.paint = p;
+    this.build();
+  }
+  /** Another vehicle, other wheels, something on the roof. */
+  dress(kit: VehicleId, look: Look) {
+    if (kit === this.kit && Object.keys(look).every((k) => look[k as keyof Look] === this.look[k as keyof Look])) return;
+    this.kit = kit;
+    this.look = { ...look };
+    this.build();
+  }
+  /** See the road like the driver does. */
+  inside(on: boolean) {
+    this.driver.mesh.visible = !on;
+    this.cockpit.visible = this.hands.visible = on;
+  }
+  get raised() {
+    return KITS[this.kit].lift;
+  }
+
+  private build() {
+    const p = this.paint, kit = KITS[this.kit], look = this.look;
+    for (const g of [this.shellSpot, this.front, this.top]) {
       for (const o of [...g.children]) {
-        if (o instanceof Mesh) o.geometry.dispose();
+        if (o instanceof Mesh) {
+          o.geometry.dispose();
+          if (o.material !== this.glossy && o.material !== this.soft) (o.material as MeshBasicMaterial).dispose();
+        }
         g.remove(o);
       }
     }
-    for (const w of this.rearWheels.splice(0)) this.root.remove(w);
+    for (const w of this.rearWheels.splice(0)) {
+      w.geometry.dispose();
+      this.root.remove(w);
+    }
     const body = rgb(p.body), roof = rgb(p.roof), trim = rgb(p.trim), seat = rgb(p.seat);
     const add = (g: Geo, m: Mesh["material"], to: Group, uv = false) => {
       const o = new Mesh(g.build({ uv }), m);
@@ -113,7 +194,30 @@ export class RickshawModel {
       to.add(o);
       return o;
     };
-    add(shell(body, roof, trim), this.glossy, this.shellSpot);
+    const coat = shell(body, roof, trim);
+    kit.draw(coat, { body, roof, trim });
+    const light = LIGHTS.find((l) => l.id === look.lights)?.color;
+    if (light) coat.as(glow(0.55), () => {
+      for (const s of [-1, 1]) coat.tube([[s * 0.68, 0.27, 0.5], [s * 0.7, 0.27, -0.3]], 0.018, 6, rgb(light));
+      coat.tube([[-0.4, 0.3, -1.46], [0.4, 0.3, -1.46]], 0.018, 6, rgb(light));
+    });
+    this.pool.visible = !!light;
+    if (light) (this.shine.uniforms.c!.value as Color).set(light).multiplyScalar(0.85);
+    add(coat, this.glossy, this.shellSpot);
+    const hat = new Geo();
+    (TOPS[look.topper] ?? TOPS.none!)(hat);
+    if (hat.vertices) add(hat, this.glossy, this.top);
+    const picture = roofArt(look.decal);
+    if (picture) {
+      const g = new Geo();
+      g.s = S.paint;
+      roofPatch(g);
+      const m = surface({ map: picture, transparent: true, low: this.low, keep: true });
+      m.polygonOffset = true;
+      m.polygonOffsetFactor = m.polygonOffsetUnits = -2;
+      add(g, m, this.top, true).castShadow = false;
+    }
+    this.chassis.position.y = kit.lift;
     add(cabin(roof, trim, seat), this.soft, this.shellSpot);
 
     // Hand-painted boards: one on the back, one on each side, and the mud flaps.
@@ -133,41 +237,51 @@ export class RickshawModel {
       for (const x of [-0.5, 0.5]) g.sheet([x + 0.16, 0.05, -1.46], [x - 0.16, 0.05, -1.46], [x - 0.16, 0.34, -1.44], [x + 0.16, 0.34, -1.44], W);
     });
 
-    const w = new Geo();
-    w.wheel(0, 0, 0, 0.3, 0.15, 24, BLACK, CHROME);
-    w.as(S.paint, () => {
-      for (const s of [-1, 1]) w.tube(Array.from({ length: 19 }, (_, i): P3 => [s * 0.071, Math.cos((i / 18) * 6.283) * 0.225, Math.sin((i / 18) * 6.283) * 0.225]), 0.013, 5, CREAM);
-    });
-    const wheel = w.build();
-    const make = () => {
-      const m = new Mesh(wheel, this.soft);
+    const hub = WHEELS.find((q) => q.id === look.wheels) ?? WHEELS[0]!, neon = hub.id === "neon", metal = rgb(hub.color!);
+    const make = ([radius, width]: readonly [number, number]) => {
+      const w = new Geo();
+      w.wheel(0, 0, 0, radius, width, 24, BLACK, neon ? BLACK : metal);
+      w.as(neon ? glow(0.5) : S.paint, () => {
+        for (const s of [-1, 1]) w.tube(Array.from({ length: 25 }, (_, i): P3 => [s * (width / 2 - 0.004), Math.cos((i / 24) * 6.283) * radius * 0.75, Math.sin((i / 24) * 6.283) * radius * 0.75]), neon ? 0.018 : 0.013, 5, neon ? metal : CREAM);
+      });
+      // Deep blocks on the tyres of the Monster.
+      if (radius > 0.45) w.as(S.rubber, () => {
+        for (let k = 0; k < 18; k++) for (const s of [-1, 1]) {
+          const a = ((k + (s > 0 ? 0.5 : 0)) / 18) * 6.283, y = Math.cos(a) * radius, z = Math.sin(a) * radius;
+          w.beam([s * width * 0.06, y, z], [s * width * 0.46, y * 0.985, z * 0.985], 0.075, BLACK);
+        }
+      });
+      const m = new Mesh(w.build(), this.soft);
       m.castShadow = m.receiveShadow = true;
       return m;
     };
-    this.frontWheel = make();
-    this.front.position.set(0, 0.3, 1.14);
+    const R = kit.front[0], tall = kit.lift + 0.3 - R, guard = R + 0.07, wide = kit.front[1] / 2 + 0.035;
+    this.frontWheel = make(kit.front);
+    this.front.position.set(0, R, 1.14);
     const fork = new Geo();
     fork.s = S.chrome;
-    for (const x of [-0.11, 0.11]) fork.tube([[x, 0, 0], [x * 0.95, 0.24, -0.02], [x * 0.7, 0.5, -0.1]], [0.028, 0.032, 0.036], 8, CHROME);
+    for (const s of [-1, 1]) fork.tube([[s * wide, 0, 0], [s * wide * 0.95, 0.24 + Math.max(0, R - 0.3), -0.02], [s * wide * 0.7, 0.5 + tall, -0.1]], [0.028, 0.032, 0.036], 8, CHROME);
     fork.s = S.paint;
     fork.shell(Array.from({ length: 12 }, (_, k): P3[] => {
       const a = -1.05 + (k / 11) * 2.0;
-      return [-1, -0.6, 0, 0.6, 1].map((u): P3 => [-u * 0.13, Math.cos(a) * (0.37 + 0.03 * (1 - u * u)), Math.sin(a) * (0.37 + 0.03 * (1 - u * u))]);
+      return [-1, -0.6, 0, 0.6, 1].map((u): P3 => [-u * (wide + 0.02), Math.cos(a) * (guard + 0.03 * (1 - u * u)), Math.sin(a) * (guard + 0.03 * (1 - u * u))]);
     }), (_, k) => (k === 0 || k === 4 ? trim : body), 0.4);
     this.front.add(this.frontWheel);
     add(fork, this.glossy, this.front);
-    for (const x of [-0.63, 0.63]) {
-      const m = make();
-      m.position.set(x, 0.3, -0.88);
+    for (const x of [-kit.track, kit.track]) {
+      const m = make(kit.rear);
+      m.position.set(x, kit.rear[0], -0.88);
       this.rearWheels.push(m);
       this.root.add(m);
     }
   }
 
-  update(dt: number, s: { forward: number; steer: number; braking: boolean; lean: number; night: number; honk: boolean }) {
-    this.spin = (this.spin + (s.forward * dt) / 0.3) % (Math.PI * 2);
-    this.frontWheel.rotation.x = this.spin;
-    for (const w of this.rearWheels) w.rotation.x = this.spin;
+  update(dt: number, s: { forward: number; steer: number; braking: boolean; lean: number; night: number; honk: boolean; /** Speed for the dial, if it is not the forward speed. */ pace?: number }) {
+    const kit = KITS[this.kit];
+    [kit.front[0], kit.rear[0]].forEach((r, i) => (this.spin[i] = (this.spin[i]! + (s.forward * dt) / r) % (Math.PI * 2)));
+    this.frontWheel.rotation.x = this.spin[0]!;
+    for (const w of this.rearWheels) w.rotation.x = this.spin[1]!;
+    if (this.cockpit.visible) this.needle.rotation.z = dialAngle((Math.abs(s.pace ?? s.forward) * 3.6) / 250);
     this.front.rotation.y = -s.steer * 0.5;
     this.bars.rotation.y = -s.steer * 0.55;
     this.driver.mesh.rotation.z = -s.lean * 0.6;

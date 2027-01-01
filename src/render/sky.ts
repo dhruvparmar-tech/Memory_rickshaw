@@ -3,13 +3,14 @@ import {
   BackSide, Color, DoubleSide, Group, InstancedMesh, Mesh, Object3D, PlaneGeometry, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector2, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from "three";
 import { LAKE_X, WATER_LEVEL } from "../sim/plan";
+import { hillHeight } from "../sim/hills";
 import { Rng } from "../sim/rng";
 import { Geo, glass, mix, rgb, S, shade, type P3 } from "./geo";
 import { MOODS, type Mood } from "./mood";
 import { surface, U, WORLD, type WorldId } from "./surfaces";
 import { MAP_HALF } from "./textures";
 
-const SKY = {
+export const SKY = {
   top: { value: new Color() }, mid: { value: new Color() }, low: { value: new Color() }, glow: { value: new Color() }, cloud: { value: new Color() }, cloudShade: { value: new Color() }, sunC: { value: new Color() },
   stars: { value: 0 }, clouds: { value: 0.5 }, deep: { value: new Color() }, shallow: { value: new Color() }, sunPower: { value: 1 },
 };
@@ -181,16 +182,6 @@ export class Sea {
 }
 
 /* -------------------------------------------------------------------- hills */
-
-function hillHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z);
-  const east = x > 150 ? Math.min(1, (x - 150) / 120) : 0;
-  const start = 262 + east * 260;
-  const t = Math.max(0, Math.min(1, (r - start) / 210));
-  const a = Math.atan2(z, x);
-  const n = 0.5 + 0.28 * Math.sin(a * 5 + 1.3) + 0.2 * Math.sin(a * 11 + r * 0.012) + 0.12 * Math.sin(a * 23 - r * 0.02) + 0.08 * Math.sin(a * 41 + r * 0.05);
-  return t * t * (3 - 2 * t) * (24 + 105 * Math.max(0.08, n));
-}
 
 export class Backdrop {
   readonly group = new Group();

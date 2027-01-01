@@ -2,8 +2,11 @@
 import type { Paint } from "./render/rickshaw-model";
 import { STORY_ORDER, type StoryId } from "./sim/rides";
 import { LEVELS, PARTS, STOCK, type CupId, type Workshop } from "./sim/race";
+import { LEVELS as SKY_LEVELS, type SkyLevelId } from "./sim/sky/levels";
+import type { Count, Row } from "./progress";
 import type { QualityChoice } from "./quality";
 import { storage } from "./portal";
+import { ownKey, PLAIN_LOOK, SHELVES, VEHICLES, type Look, type VehicleId } from "./vehicles";
 
 /**
  * Prices climb step by step. All ten stories together pay 735 to about 1,100 the first time and a quick fare about 45,
@@ -16,6 +19,9 @@ export const PAINTS: readonly (Paint & { price: number })[] = [
   { id: "peacock", name: "Peacock Blue", body: "#0f5f8a", roof: "#19a38c", trim: "#f2b632", seat: "#123a5a", price: 1500 },
   { id: "marigold", name: "Marigold", body: "#f0731a", roof: "#ffd23f", trim: "#a3222c", seat: "#8c1c2c", price: 2500 },
   { id: "royal", name: "Royal Purple", body: "#4b1f7a", roof: "#f2b632", trim: "#f7d774", seat: "#2b1147", price: 5000 },
+  { id: "sky", name: "Sky Runner", body: "#1f8fd6", roof: "#fff6e2", trim: "#ff7a1c", seat: "#123a5a", price: 3000 },
+  { id: "film", name: "Silver Screen", body: "#b9bec8", roof: "#26222b", trim: "#e4e7ec", seat: "#3a3440", price: 3500 },
+  { id: "neon", name: "Night Market", body: "#1b0f3a", roof: "#ff3f9f", trim: "#22e0ff", seat: "#3a1458", price: 6000 },
 ];
 export const HORNS = [
   { id: "city", name: "City horn", price: 0 },
@@ -39,14 +45,109 @@ export interface Save {
   /** Best place in every cup. */
   cups: Partial<Record<CupId, number>>;
   races: number;
+
+  /* New in version 2. */
+  /** Which shape of save this is. Saves from before races had no number: they count as 1. */
+  version: number;
+  xp: number;
+  vehicle: VehicleId;
+  vehicles: VehicleId[];
+  look: Look;
+  sky: {
+    /** Best time, most points and best medal (3 is gold) of every finished level. */
+    best: Partial<Record<SkyLevelId, { time: number; score: number; medal: number }>>;
+    /** Golden marigolds: "level:number". */
+    flowers: string[];
+    /** Finished challenges and visited squares in the open park. */
+    tasks: string[];
+    squares: string[];
+  };
+  records: { combo: number; jump: number; air: number; speed: number };
+  total: Record<Count, number>;
+  daily: { day: string; counts: Partial<Record<Count, number>>; paid: string[]; /** Coins found in the city today. */ city: number[] };
+  badges: string[];
+  boards: Record<string, Row[]>;
+  settings: Settings;
 }
+export type CityLight = "day" | "sunset" | "night";
+export interface Settings {
+  camera: "third" | "first";
+  /** How far the camera stays behind: 0 near, 1 normal, 2 far. */
+  distance: 0 | 1 | 2;
+  sound: number;
+  music: number;
+  /** Camera shake and speed blur. */
+  shake: boolean;
+  city: CityLight;
+}
+export const VERSION = 2;
 const KEY = "memory-rickshaw:save";
-const fresh = (): Save => ({ money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0 });
+/** The save as it was before an update or a problem, so nothing is ever lost for good. */
+export const BACKUP = "memory-rickshaw:save:backup";
+const noCounts = (): Record<Count, number> => ({ races: 0, jumps: 0, points: 0, drift: 0, coins: 0, flips: 0, perfect: 0, rides: 0, stunts: 0, near: 0 });
+const fresh = (): Save => ({
+  money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0,
+  version: VERSION, xp: 0, vehicle: "classic", vehicles: ["classic"], look: { ...PLAIN_LOOK }, sky: { best: {}, flowers: [], tasks: [], squares: [] },
+  records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, badges: [], boards: {},
+  settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "day" },
+});
+
+const isBox = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const num = (v: unknown, least = 0, most = 1e12, other = least) => (typeof v === "number" && Number.isFinite(v) ? Math.max(least, Math.min(most, v)) : other);
+const words = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((q): q is string => typeof q === "string"))] : []);
+
+/** Fill in everything that came with version 2, from whatever is there. Experience for old deeds is paid once. */
+function second(s: Save, raw: Record<string, unknown>) {
+  const old = num(raw.version, 1, 999, 1) < 2;
+  s.version = VERSION;
+  s.xp = Math.floor(num(raw.xp));
+  if (old) s.xp = s.done.length * 90 + Math.min(40, s.fares) * 10 + Object.values(s.cups).filter((p) => num(p, 1, 9, 9) <= 3).length * 120;
+  s.vehicles = VEHICLES.filter((v) => v.id === "classic" || words(raw.vehicles).includes(v.id)).map((v) => v.id);
+  s.vehicle = s.vehicles.includes(raw.vehicle as VehicleId) ? (raw.vehicle as VehicleId) : "classic";
+  const look = isBox(raw.look) ? raw.look : {};
+  s.look = { ...PLAIN_LOOK };
+  for (const k of Object.keys(SHELVES) as (keyof Look)[]) {
+    const id = look[k], item = SHELVES[k].find((q) => q.id === id);
+    if (item && (item.price === 0 || s.owned.includes(ownKey(k, item.id)))) s.look[k] = item.id;
+  }
+  const sky = isBox(raw.sky) ? raw.sky : {}, best = isBox(sky.best) ? sky.best : {};
+  s.sky = { best: {}, flowers: words(sky.flowers), tasks: words(sky.tasks), squares: words(sky.squares) };
+  for (const l of SKY_LEVELS) {
+    const b = best[l.id];
+    if (isBox(b) && num(b.time) > 0) s.sky.best[l.id] = { time: num(b.time), score: Math.floor(num(b.score)), medal: Math.floor(num(b.medal, 0, 3)) };
+  }
+  const rec = isBox(raw.records) ? raw.records : {};
+  s.records = { combo: num(rec.combo), jump: num(rec.jump), air: num(rec.air), speed: num(rec.speed) };
+  const total = isBox(raw.total) ? raw.total : {};
+  s.total = noCounts();
+  for (const k of Object.keys(s.total) as Count[]) s.total[k] = num(total[k]);
+  if (old) {
+    s.total.rides = s.done.length + s.fares;
+    s.total.races = s.races;
+  }
+  const d = isBox(raw.daily) ? raw.daily : {}, counts = isBox(d.counts) ? d.counts : {};
+  s.daily = { day: typeof d.day === "string" ? d.day : "", counts: {}, paid: words(d.paid), city: Array.isArray(d.city) ? d.city.filter((q): q is number => Number.isInteger(q)) : [] };
+  for (const k of Object.keys(s.total) as Count[]) if (num(counts[k])) s.daily.counts[k] = num(counts[k]);
+  s.badges = words(raw.badges);
+  s.boards = {};
+  for (const [k, list] of Object.entries(isBox(raw.boards) ? raw.boards : {})) if (Array.isArray(list)) s.boards[k] = list.filter((q): q is Row => isBox(q) && typeof q.value === "number" && Number.isFinite(q.value) && typeof q.on === "string").slice(0, 5);
+  const q = isBox(raw.settings) ? raw.settings : {};
+  s.settings = {
+    camera: q.camera === "first" ? "first" : "third", distance: q.distance === 0 || q.distance === 2 ? q.distance : 1, sound: num(q.sound, 0, 1, 1), music: num(q.music, 0, 1, 1),
+    shake: q.shake !== false, city: q.city === "sunset" || q.city === "night" ? q.city : "day",
+  };
+}
 
 export function load(): Save {
+  const text = storage.get(KEY);
   try {
-    const raw = JSON.parse(storage.get(KEY) ?? "null") as Partial<Save> | null;
-    if (!raw || typeof raw !== "object") return fresh();
+    const raw = JSON.parse(text ?? "null") as Partial<Save> | null;
+    if (!isBox(raw)) {
+      if (text && raw) storage.set(BACKUP, text);
+      return fresh();
+    }
+    // Before a save changes its shape, the old one is put aside. That also helps if a newer game wrote it.
+    if (text && raw.version !== VERSION) storage.set(BACKUP, text);
     const s = { ...fresh(), ...raw };
     // Never trust old or damaged data: the game must always start.
     s.done = Array.isArray(s.done) ? STORY_ORDER.filter((id) => s.done.includes(id)) : [];
@@ -61,16 +162,21 @@ export function load(): Save {
     if (!PAINTS.some((p) => p.id === s.paint) || !s.owned.includes(s.paint)) s.paint = "classic";
     if (!HORNS.some((h) => h.id === s.horn) || !s.owned.includes(s.horn)) s.horn = "city";
     if (!["auto", "high", "medium", "low"].includes(s.quality)) s.quality = "auto";
+    second(s, raw);
     return s;
   } catch {
+    // Damaged beyond reading: keep what is left, and start again.
+    if (text) storage.set(BACKUP, text);
     return fresh();
   }
 }
 export function store(s: Save) {
   storage.set(KEY, JSON.stringify(s));
 }
-export function wipe(): Save {
+/** A new story. Settings are about the player's device, so they stay. */
+export function wipe(settings?: Settings): Save {
   const s = fresh();
+  if (settings) s.settings = settings;
   store(s);
   return s;
 }

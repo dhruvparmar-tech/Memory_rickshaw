@@ -1,5 +1,5 @@
 /** Keyboard on computers; a steering pad and pedals on phones. Both can be used at any time. */
-import type { DriveInput } from "./sim/rickshaw";
+import type { SkyInput } from "./sim/sky/rig";
 
 export interface Actions {
   horn(): void;
@@ -9,11 +9,12 @@ export interface Actions {
   touch(): void;
   /** Someone drives with a keyboard, so the buttons for thumbs can go. */
   keys(): void;
+  camera(): void;
   /** Enter on the title or pause screen. */
   enter(): void;
 }
-const HOLD: Record<string, "left" | "right" | "go" | "back" | "drift"> = {
-  ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "go", KeyW: "go", ArrowDown: "back", KeyS: "back", Space: "drift", ShiftLeft: "drift", ShiftRight: "drift",
+const HOLD: Record<string, "left" | "right" | "go" | "back" | "drift" | "nitro"> = {
+  ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "go", KeyW: "go", ArrowDown: "back", KeyS: "back", Space: "drift", ShiftLeft: "nitro", ShiftRight: "nitro",
 };
 
 export class Input {
@@ -35,16 +36,17 @@ export class Input {
     this.feet();
   }
 
-  read(): DriveInput {
-    if (!this.enabled) return { steer: 0, throttle: 0, drift: false };
+  read(): SkyInput {
+    if (!this.enabled) return { steer: 0, throttle: 0, drift: false, nitro: false };
     const has = (n: string) => [...this.held].some((k) => HOLD[k] === n);
     const foot = (n: string) => [...this.pedals.values()].includes(n);
     const keys = (has("right") ? 1 : 0) - (has("left") ? 1 : 0);
     const drift = has("drift") || foot("drift");
     return {
       steer: keys || this.wheelSteer,
-      throttle: has("back") || foot("brake") ? -1 : has("go") || foot("go") || foot("drift") ? 1 : 0,
+      throttle: has("back") || foot("brake") ? -1 : has("go") || foot("go") || foot("drift") || foot("nitro") ? 1 : 0,
       drift,
+      nitro: has("nitro") || foot("nitro"),
     };
   }
 
@@ -70,13 +72,14 @@ export class Input {
     }
     if (!down || e.repeat) return;
     if (e.code === "Enter" && !this.enabled && !(document.activeElement instanceof HTMLButtonElement)) return this.act.enter();
-    // Not Escape: in a browser that key closes the full screen.
-    if (e.code === "KeyP") this.act.pause();
+    // Escape also closes the full screen in a browser; a pause at that moment is welcome.
+    if (e.code === "KeyP" || e.code === "Escape") this.act.pause();
     if (e.code === "KeyM") this.act.mute();
     if (!this.enabled) return;
     if (e.code === "Enter") return this.act.enter();
     if (e.code === "KeyH") this.act.horn();
     if (e.code === "KeyR") this.act.recover();
+    if (e.code === "KeyC") this.act.camera();
   }
 
   private steering() {

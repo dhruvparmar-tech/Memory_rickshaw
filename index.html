@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <title>Memory Rickshaw</title>
-    <meta name="description" content="Drive an auto-rickshaw through a sunny Indian city. Every passenger carries a memory, and when they sit down, the whole city changes." />
+    <meta name="description" content="Drive an auto-rickshaw through an Indian city where every passenger carries a memory, race six rivals, and fly through loops and giant ramps in the sky." />
     <meta name="theme-color" content="#a3222c" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   </head>
@@ -22,12 +22,21 @@
     </div>
 
     <main id="title" class="screen" inert>
-      <h1><span>Memory</span> <span>Rickshaw</span></h1>
-      <p class="lead">Every passenger carries a memory. Give them a seat, and the whole city becomes it.</p>
-      <div class="row">
-        <button id="drive" class="big">Drive</button>
-        <button id="open-race-1" class="big race">Race</button>
-        <button id="open-garage-1" class="plain solid">Garage</button>
+      <div id="brand">
+        <h1><span>Memory</span> <span>Rickshaw</span></h1>
+        <p class="lead">Every passenger carries a memory. Give them a seat, and the whole city becomes it.</p>
+      </div>
+      <nav id="modes" aria-label="Game modes">
+        <button id="open-sky-1" class="card sky"><b>Sky Stunt</b><small>Loops, flips and giant ramps, high above the city</small></button>
+        <button id="drive" class="card drive"><b>Drive</b><small>The city and its passengers</small></button>
+        <button id="open-race-1" class="card race"><b>Race</b><small>Three cups, six rivals</small></button>
+        <button id="open-garage-1" class="card garage"><b>Garage</b><small>Build your rickshaw</small></button>
+        <button id="open-settings-1" class="card settings"><b>Settings</b><small>Picture, sound, camera</small></button>
+      </nav>
+      <div id="driver">
+        <p class="lvl"><small>Level</small><b data-level>1</b></p>
+        <div class="xp"><p><span data-xp>0 / 150 XP</span><span class="purse">₹<b data-money>0</b></span></p><i><u data-xpbar></u></i></div>
+        <button id="open-board-1" class="plain solid">Challenges<em id="badge-dot" hidden></em></button>
       </div>
       <ul id="album" aria-label="Passengers you have helped"></ul>
     </main>
@@ -41,51 +50,72 @@
         <p id="tip" role="status"></p>
       </div>
       <div id="racebar" hidden><p><b id="rb-place">7</b><span>/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
+      <div id="skybar" hidden><p id="sb-name"></p><p id="sb-time"></p><p id="sb-gates"></p><p id="sb-score"></p></div>
+      <div id="split" aria-hidden="true"><b></b><small></small></div>
       <div id="count" aria-live="assertive"></div>
       <div id="chapter" aria-live="polite"><small id="chapter-who"></small><b id="chapter-name"></b></div>
+      <div id="tricks" aria-hidden="true"></div>
+      <div id="combo" aria-hidden="true"><p><b id="cb-points">0</b><span id="cb-mult"></span></p><i><u id="cb-left"></u></i></div>
       <div id="tools">
+        <button id="cam" aria-label="Change the camera" title="Change the camera (C)">
+          <svg viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v11H3z" /><circle cx="12" cy="13" r="3.4" /></svg>
+        </button>
         <button id="back" aria-label="Back to the road" title="Back to the road (R)">
           <svg viewBox="0 0 24 24"><path d="M9 21 11 3M15 21 13 3M12 6v2M12 11v2.5M12 17v3" /></svg>
         </button>
-        <button id="menu" aria-label="Pause" title="Pause (P)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
+        <button id="menu" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg></button>
       </div>
       <div id="speech" aria-live="polite"><img id="face" alt="" width="76" height="76" /><div><b id="speaker"></b><p id="words"></p></div></div>
       <div id="charge" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <div id="meter" aria-hidden="true"><b id="speed">0</b><small>km/h</small></div>
+      <div id="meter" aria-hidden="true"><p><b id="speed">0</b><small>km/h</small></p><i id="nitro"><u></u></i><small id="nitro-label">Nitro</small></div>
       <div id="pad"><div id="wheel"><div id="knob"></div></div></div>
       <div id="pedals">
         <button data-pedal="horn" tabindex="-1">Horn</button>
+        <button data-pedal="nitro" tabindex="-1">Nitro</button>
         <button data-pedal="brake" tabindex="-1">Brake</button>
         <button data-pedal="drift" tabindex="-1">Drift</button>
         <button data-pedal="go" tabindex="-1">Go</button>
       </div>
     </div>
+    <div id="fade" aria-hidden="true"></div>
+    <div id="prizes" role="status"></div>
 
     <section id="pause" class="screen" aria-label="Paused" inert>
       <div class="plate">
         <h2 class="paint">Chai break</h2>
         <button id="resume" class="big">Keep driving</button>
         <div class="grid">
+          <button id="restart" class="plain solid">Restart</button>
+          <button id="p-camera" class="plain solid">Camera</button>
+          <button id="open-settings-2" class="plain solid">Settings</button>
           <button id="open-garage-2" class="plain solid">Garage</button>
           <button id="open-race-2" class="plain solid">Race</button>
-          <button id="quality" class="plain solid">Graphics: auto</button>
-          <button data-mute class="plain solid"><span>Sound: on</span></button>
-          <button id="music" class="plain solid">Music: on</button>
+          <button id="open-sky-2" class="plain solid">Sky Stunt</button>
+          <button id="open-board-2" class="plain solid">Challenges</button>
+          <button id="to-title" class="plain solid">Main menu</button>
         </div>
         <button id="quit-race" class="plain" hidden>Leave the race</button>
+        <button id="quit-sky" class="plain" hidden>Back down to the city</button>
         <button id="leave" class="plain" hidden>Let the passenger out here</button>
-        <button id="restart" class="plain">Go back to the clock tower</button>
-        <button id="wipe" class="plain">Start the whole story again</button>
-        <dl class="keys">
+        <dl class="keys" id="keys-road">
           <div><dt>Arrows or W A S D</dt><dd>drive</dd></div>
-          <div><dt>Space</dt><dd>drift, then boost</dd></div>
-          <div><dt>H</dt><dd>horn</dd></div>
+          <div><dt>Space</dt><dd>handbrake and drift</dd></div>
+          <div><dt>Shift</dt><dd>nitro</dd></div>
+          <div><dt>C</dt><dd>camera</dd></div>
           <div><dt>R</dt><dd>back to the road</dd></div>
+          <div><dt>H</dt><dd>horn</dd></div>
+        </dl>
+        <dl class="keys" id="keys-sky">
+          <div><dt>In the air: W or S</dt><dd>front flip, back flip</dd></div>
+          <div><dt>Space with A or D</dt><dd>barrel roll</dd></div>
+          <div><dt>A or D</dt><dd>turn</dd></div>
+          <div><dt>Shift</dt><dd>nitro</dd></div>
+          <div><dt>R</dt><dd>back to the last gate</dd></div>
         </dl>
       </div>
     </section>
 
-    <section id="wait" class="screen" aria-label="Short break"><div class="plate"><p class="paint">One moment…</p></div></section>
+    <section id="wait" class="screen" aria-label="Short break"><div class="plate"><p id="wait-text" class="paint">One moment…</p></div></section>
 
     <section id="result" class="screen" aria-label="Ride finished" inert>
       <div class="plate">
@@ -101,7 +131,7 @@
 
     <section id="race" class="screen" aria-label="Races" inert>
       <div class="plate">
-        <header><h2 class="paint">Races</h2><p class="purse">₹<b id="race-money">0</b></p></header>
+        <header><h2 class="paint">Races</h2><p class="purse">₹<b data-money>0</b></p></header>
         <div class="two">
           <div>
             <h3>Cups</h3>
@@ -110,7 +140,7 @@
           <div>
             <h3>Race workshop</h3>
             <div id="parts"></div>
-            <p class="note">Racing parts work only in races. For rides you always drive the ordinary engine.</p>
+            <p class="note">Parts work in races and in the sky. For rides you always drive the ordinary engine; only the nitro tank helps everywhere.</p>
           </div>
         </div>
         <button id="race-ok" class="plain solid">Back</button>
@@ -123,6 +153,7 @@
         <p id="p-text"></p>
         <ol id="p-list"></ol>
         <p id="p-prize"></p>
+        <p id="p-best"></p>
         <div class="row">
           <button id="p-again" class="big">Race again</button>
           <button id="p-shop" class="plain solid">Cups and workshop</button>
@@ -133,12 +164,57 @@
 
     <section id="garage" class="screen" aria-label="Garage" inert>
       <div class="plate">
-        <header><h2 class="paint">Garage</h2><p class="purse">₹<b id="g-money">0</b></p></header>
-        <h3>Paint</h3>
-        <div id="paints" class="shelf"></div>
-        <h3>Horn</h3>
-        <div id="horns" class="shelf"></div>
+        <header><h2 class="paint">Garage</h2><p class="purse">₹<b data-money>0</b></p></header>
+        <div id="g-tabs" role="tablist"></div>
+        <p id="g-note" class="note"></p>
+        <div id="g-shelf" class="shelf"></div>
         <button id="g-ok" class="big">Done</button>
+      </div>
+    </section>
+
+    <section id="sky" class="screen" aria-label="Sky Stunt" inert>
+      <div class="plate">
+        <header><h2 class="paint">Sky Stunt</h2><p class="purse">₹<b data-money>0</b></p></header>
+        <button id="sky-park"><b>Sky Park</b><span>Drive freely between floating squares, loops and a spiral tower. Seven challenges and hidden marigolds.</span><small id="sky-park-info"></small></button>
+        <div id="sky-levels"></div>
+        <button id="sky-ok" class="plain solid">Back</button>
+      </div>
+    </section>
+
+    <section id="skyend" class="screen" aria-label="Level finished" inert>
+      <div class="plate">
+        <h2 id="se-title" class="paint"></h2>
+        <p id="se-medal"></p>
+        <dl id="se-list"></dl>
+        <p id="se-pay"></p>
+        <ul id="se-new"></ul>
+        <div class="row">
+          <button id="se-next" class="big">Next level</button>
+          <button id="se-again" class="plain solid">Replay</button>
+          <button id="se-levels" class="plain solid">All levels</button>
+          <button id="se-title-btn" class="plain solid">Main menu</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="board" class="screen" aria-label="Challenges and records" inert>
+      <div class="plate">
+        <header><h2 class="paint">Challenges</h2><p class="purse">₹<b data-money>0</b></p></header>
+        <div class="three">
+          <div><h3>Today</h3><ul id="b-daily"></ul><h3>Your numbers</h3><dl id="b-total"></dl></div>
+          <div><h3>Achievements</h3><ul id="b-badges"></ul></div>
+          <div><h3>Records on this device</h3><div id="b-records"></div></div>
+        </div>
+        <button id="board-ok" class="plain solid">Back</button>
+      </div>
+    </section>
+
+    <section id="settings" class="screen" aria-label="Settings" inert>
+      <div class="plate">
+        <h2 class="paint">Settings</h2>
+        <div id="s-rows"></div>
+        <button id="wipe" class="plain">Start the whole story again</button>
+        <button id="settings-ok" class="big">Done</button>
       </div>
     </section>
     <script type="module" src="/src/main.ts"></script>

@@ -44,8 +44,8 @@ export type DriveEvent =
 /** Every memory has its own rules: the sea floats, toy town bounces. */
 export interface Rules { sea: boolean; gravity: number; bounce: number; pads: readonly { x: number; z: number; r: number }[]; /** How hard the pads throw. */ lift?: number; /** Less than 1 is slippery. */ grip?: number }
 /** A racing engine. Rides always use the ordinary one: all numbers 1. */
-export interface Tune { top: number; power: number; grip: number }
-export const ORDINARY: Readonly<Tune> = { top: 1, power: 1, grip: 1 };
+export interface Tune { top: number; power: number; grip: number; brake: number; /** Softer springs: less speed lost on grass and dirt, 0 to 1. */ spring: number }
+export const ORDINARY: Readonly<Tune> = { top: 1, power: 1, grip: 1, brake: 1, spring: 0 };
 export const STREET: Rules = { sea: false, gravity: 24, bounce: 1.25, pads: [] };
 
 const BODY: readonly { at: number; r: number }[] = [
@@ -133,7 +133,7 @@ export class Rickshaw {
     this.boost = Math.max(0, this.boost - dt);
 
     if (this.grounded) {
-      const slow = !this.floating && (this.ground === "grass" || this.ground === "dirt") ? 0.8 : 1;
+      const slow = !this.floating && (this.ground === "grass" || this.ground === "dirt") ? 0.8 + 0.18 * this.tune.spring : 1;
       const top = (this.boost > 0 ? TUNE.boostSpeed : TUNE.topSpeed) * slow * this.tune.top;
       if (this.boost > 0 && f < top) f = Math.min(top, f + 30 * dt);
       else if (input.throttle > 0.02) {
@@ -141,7 +141,7 @@ export class Rickshaw {
         if (f < -0.05) f = Math.min(0, f + TUNE.brake * dt);
         else if (f < top) f = Math.min(top, f + TUNE.engine * this.tune.power * input.throttle * (1 - (f / top) ** 2 * 0.75) * dt);
       } else if (input.throttle < -0.02) {
-        if (f > 0.05) f = Math.max(0, f + TUNE.brake * input.throttle * dt);
+        if (f > 0.05) f = Math.max(0, f + TUNE.brake * this.tune.brake * input.throttle * dt);
         else f = Math.max(-TUNE.reverseSpeed, f + 9 * input.throttle * dt);
       } else f = toward(f, 0, TUNE.coast * dt);
       if (f > top) f = Math.max(top, f - 9 * dt);
