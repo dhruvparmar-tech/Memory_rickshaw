@@ -49,6 +49,22 @@ describe("saves", () => {
       if (text === "{") expect(disk.get(BACKUP)).toBe("{");
     }
   });
+  it("a save from 2.0 keeps its look and gets seats, places and the online part", () => {
+    disk.set(KEY, JSON.stringify({ ...OLD, version: 2, xp: 900, owned: [...OLD.owned, "wheels:gold"], look: { wheels: "gold", decal: "none", topper: "none", lights: "none" } }));
+    const s = load();
+    expect([s.money, s.xp, s.look.wheels, s.look.seats, s.last]).toEqual([1234, 900, "gold", "paint", ""]);
+    expect(s.places).toEqual([]);
+    expect(s.online).toEqual({ name: "", races: 0, wins: 0, paid: [] });
+    Object.assign(s, { last: "sky:highway", places: ["village"], online: { name: "Rani", races: 2, wins: 1, paid: ["m1"] } });
+    s.owned.push("seats:teal");
+    s.look.seats = "teal";
+    store(s);
+    expect(load()).toEqual(s);
+    // A seat nobody paid for does not appear.
+    disk.set(KEY, JSON.stringify({ ...s, owned: [], look: { ...s.look, seats: "night" }, online: 5, last: 7, places: "all" }));
+    const odd = load();
+    expect([odd.look.seats, odd.last, odd.places, odd.online.races]).toEqual(["paint", "", [], 0]);
+  });
   it("a new story keeps the settings", () => {
     const s = load();
     s.settings.camera = "first";

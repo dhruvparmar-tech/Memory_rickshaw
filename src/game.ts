@@ -42,13 +42,13 @@ import { Passenger, type Cause } from "./sim/reactions";
 import { Traffic, VEHICLES } from "./sim/traffic";
 import { clockText, SKY_NAME, Weather, type Sky } from "./sim/weather";
 import { World } from "./sim/world";
-import { levelOpen, listOf, medalFor, type SkyLevel, type SkyLevelId } from "./sim/sky/levels";
+import { ALL_LEVELS, levelOpen, listOf, medalFor, type SkyLevel, type SkyLevelId } from "./sim/sky/levels";
 import { PLAIN, SKY, type SkyInput, type SkyTune } from "./sim/sky/rig";
 import type { SkyRun } from "./sim/sky/run";
 import { Recorder, type Ghost } from "./sim/ghost";
 import { StuntBook } from "./sim/stunts";
 import { SkyMode, type Place } from "./sky-mode";
-import { LIGHTS, ownKey, raceTune, SHELVES, skyTune, tankSize, toughness, vehicleOf, type Look } from "./vehicles";
+import { LIGHTS, ownKey, raceTune, SHELVES, skyTune, tankSize, toughness, vehicleOf, type Look, type VehicleId } from "./vehicles";
 import { GULAL, powder } from "./render/worlds";
 import { Geo, rgb, S } from "./render/geo";
 import { clock2, Hud, type Dot, type Shelf } from "./ui/hud";
@@ -164,6 +164,7 @@ export class Game {
     const paint = PAINTS.find((p) => p.id === this.save.paint)!;
     const art = rickshawArt();
     this.model = new RickshawModel(art, this.small, paint);
+    this.worn = paint.id;
     this.traffic = new Traffic(this.plan, this.small ? 22 : 30, this.small ? 40 : 76);
     const dot = softDot();
     this.movers = new Movers(this.traffic, this.plan.props, this.world, dot, this.small);
@@ -254,7 +255,7 @@ export class Game {
       touch: () => this.hud.touch(),
       keys: () => this.hud.isTouch && this.hud.touch(false),
       enter: () => {
-        if (this.mode === "title") this.play();
+        if (this.mode === "title") this.carryOn();
         else if (this.mode === "pause") this.togglePause();
         else if (["garage", "race", "sky", "board", "settings", "atlas", "online"].includes(this.mode)) this.back();
         else if (this.mode === "skyend") this.skyNext();
@@ -267,6 +268,7 @@ export class Game {
     portal.onMute((on) => this.sound.silence("site", on));
     this.apply(true);
     this.dress();
+    this.hud.again(this.lastName());
     this.hud.driver(this.save);
     if (this.small) this.hud.touch();
     addEventListener("resize", () => this.resize());
@@ -301,7 +303,13 @@ export class Game {
 
   private buttons() {
     const on = (id: string, f: () => void) => document.getElementById(id)!.addEventListener("click", f);
-    on("drive", () => this.play());
+    on("drive", () => {
+      this.remember("drive");
+      this.play();
+    });
+    on("open-world-1", () => this.openWorld());
+    on("continue", () => this.carryOn());
+    on("p-controls", () => this.hud.controls(!document.getElementById("pause")!.classList.contains("keys-open")));
     on("resume", () => this.togglePause());
     on("menu", () => this.togglePause());
     on("back", () => this.recover());
@@ -416,7 +424,6 @@ export class Game {
       this.save = { ...wipe(this.save.settings), quality };
       store(this.save);
       this.rides = new Rides(this.plan, this.save);
-      this.model.setPaint(PAINTS[0]!);
       this.dress();
       this.keepsakes();
       this.hud.driver(this.save);
@@ -429,6 +436,38 @@ export class Game {
     });
   }
 
+  private remember(what: string) {
+    this.save.last = what;
+    store(this.save);
+  }
+  /** What the Continue button would do, in words. Null for somebody who has not played yet. */
+  private lastName(): string | null {
+    const [kind, id] = this.save.last.split(":");
+    if (kind === "sky") return id === "park" ? "Sky Park" : ALL_LEVELS.find((l) => l.id === id)?.name ?? null;
+    if (kind === "cup") return CUPS.find((c) => c.id === id)?.name ?? null;
+    return { drive: "Drive", world: "Open World", taxi: "Taxi", chase: "Police" }[kind!] ?? (this.save.done.length ? "Drive" : null);
+  }
+  private carryOn() {
+    const [kind, id] = this.save.last.split(":");
+    if (this.lastName() && kind === "sky") return void this.startSky(id as Place);
+    if (this.lastName() && kind === "cup") return this.startRace(id as CupId);
+    if (kind === "taxi") return this.openTaxi();
+    if (kind === "chase") return this.openChase();
+    if (kind === "world") return this.openWorld();
+    this.play();
+  }
+  /** Out through the Gaon Gate. Whoever is outside already goes on from there. */
+  private openWorld() {
+    this.remember("world");
+    this.play();
+    const p = this.player;
+    if (inTown(p.x, p.z)) {
+      p.place(-238, -45, -Math.PI / 2);
+      this.savePose();
+      this.chase.snap(p);
+    }
+    this.hud.say(this.hud.isTouch ? "Twelve places to find. Tap the round map for the big one." : "Twelve places to find. N opens the map.", 6);
+  }
   play() {
     this.sound.start();
     this.sound.music.play("today");
@@ -447,6 +486,7 @@ export class Game {
     this.mode = mode;
     this.workshop.visible = mode === "garage";
     if (mode === "title") {
+      this.hud.again(this.lastName());
       this.hud.driver(this.save);
       this.hud.album(this.save, this.markers.portraits);
     }
@@ -468,6 +508,7 @@ export class Game {
     this.hud.show("quit-race", !!this.race && !live);
     this.hud.show("quit-job", this.jobs.busy && !sky);
     this.hud.show("quit-sky", sky && !live);
+    this.hud.controls(false);
     this.hud.show("keys-road", !sky);
     this.hud.show("keys-sky", sky);
     this.hud.label("restart", sky ? "Restart" : this.race ? "Restart race" : "Clock tower");
@@ -484,6 +525,7 @@ export class Game {
   }
   private back() {
     this.unwipe();
+    this.asking = null;
     if (this.mode === "garage") {
       this.trying = null;
       this.dress();
@@ -532,16 +574,41 @@ export class Game {
     this.shelves();
   }
   /** Something from the shelf that is only being looked at, not paid for. */
-  private trying: Partial<Look> | null = null;
+  private trying: (Partial<Look> & { vehicle?: VehicleId; paint?: string }) | null = null;
+  /** Tapped once. The second tap buys it. */
+  private asking: string | null = null;
+  private worn = "";
   private dress() {
-    const s = this.save;
-    this.model.dress(s.vehicle, { ...s.look, ...this.trying });
+    const s = this.save, { vehicle = s.vehicle, paint = s.paint, ...look } = this.trying ?? {};
+    if (paint !== this.worn) {
+      this.worn = paint;
+      this.model.setPaint(PAINTS.find((q) => q.id === paint)!);
+    }
+    this.model.dress(vehicle, { ...s.look, ...look });
   }
   private shelves() {
-    this.hud.garage(this.save, (kind, id) => this.pick(kind, id));
+    this.hud.garage(this.save, (kind, id) => this.pick(kind, id), this.asking);
+  }
+  /** True when this was the second tap. The first one only shows how it looks. */
+  private sure(key: string, show: typeof this.trying): boolean {
+    if (this.asking === key) {
+      this.asking = null;
+      return true;
+    }
+    this.asking = key;
+    this.trying = show;
+    this.dress();
+    this.sound.click();
+    return false;
   }
   private pick(kind: Shelf, id: string) {
     const s = this.save;
+    // Another shelf: take off what was only tried on.
+    if (!id) {
+      this.asking = this.trying = null;
+      this.dress();
+      return this.shelves();
+    }
     const pay = (price: number) => {
       if (s.money < price) {
         this.sound.crash(3);
@@ -555,7 +622,9 @@ export class Game {
     if (kind === "vehicle") {
       const v = vehicleOf(id as typeof s.vehicle);
       if (!s.vehicles.includes(v.id)) {
-        if (levelFrom(s.xp).level < v.level || !pay(v.price)) return;
+        if (levelFrom(s.xp).level < v.level) return;
+        if (!this.sure(`vehicle:${id}`, { vehicle: v.id })) return this.shelves();
+        if (!pay(v.price)) return;
         s.vehicles.push(v.id);
         this.sound.fanfare(2);
       }
@@ -563,29 +632,28 @@ export class Game {
     } else if (kind === "paint" || kind === "horn") {
       const item = (kind === "paint" ? PAINTS : HORNS).find((q) => q.id === id)!;
       if (!s.owned.includes(id)) {
+        if (!this.sure(`${kind}:${id}`, kind === "paint" ? { paint: id } : null)) {
+          if (kind === "horn") this.sound.horn(id as HornId);
+          return this.shelves();
+        }
         if (!pay(item.price)) return;
         s.owned.push(id);
       }
-      if (kind === "paint") {
-        s.paint = id;
-        this.model.setPaint(PAINTS.find((q) => q.id === id)!);
-      } else {
+      if (kind === "paint") s.paint = id;
+      else {
         s.horn = id as HornId;
         this.sound.horn(s.horn);
       }
     } else {
       const item = SHELVES[kind].find((q) => q.id === id)!, key = ownKey(kind, id);
       if (item.price && !s.owned.includes(key)) {
-        // Too expensive: you may still look at it until you choose something else.
-        if (!pay(item.price)) {
-          this.trying = { [kind]: id };
-          return this.dress();
-        }
+        if (!this.sure(`${kind}:${id}`, { [kind]: id })) return this.shelves();
+        if (!pay(item.price)) return;
         s.owned.push(key);
       }
       s.look[kind] = id;
     }
-    this.trying = null;
+    this.asking = this.trying = null;
     this.dress();
     this.sound.click();
     store(s);
@@ -947,6 +1015,7 @@ export class Game {
         name: c.name, about: open ? c.about : `Get away in ${CASES[i - 1]!.name} first.`, tone: (["day", "gold", "gold", "dusk", "night"] as const)[i]!, hard: c.level, locked: !open, badge: "★", medal: mine === undefined ? undefined : mine <= c.gold ? 3 : 2,
         foot: mine !== undefined ? clock2(mine) : open ? `₹${c.pay} · gold under ${c.gold} s` : "Locked",
         go: () => {
+          this.remember("chase");
           this.toCity(-45, -80, 0);
           this.jobs.startCase(i);
         },
@@ -963,6 +1032,7 @@ export class Game {
       name: KINDS[j.kind].name, about: `${KINDS[j.kind].text}. ${j.stops[0]!.name} to ${j.stops.slice(1).map((s) => s.name).join(", then ")}.`, tone: j.limit ? "dusk" as const : KINDS[j.kind].level > 3 ? "gold" as const : "day" as const, badge: "₹",
       foot: `₹${j.pay} · ${j.metres} m${j.limit ? ` · ${j.limit} s` : ""}`,
       go: () => {
+        this.remember("taxi");
         const here = !this.sky.run && !this.race;
         this.toCity(here ? NaN : SPAWN.x, SPAWN.z, SPAWN.heading);
         this.jobs.take(j);
@@ -1005,6 +1075,7 @@ export class Game {
     const s = this.save;
     if (place !== "park" && !levelOpen(place, Object.keys(s.sky.best))) return;
     this.online.close();
+    this.remember(`sky:${place}`);
     await this.climb(place, skyTune(s.vehicle, s.tune));
   }
   private async climb(place: Place, tune: SkyTune, slot?: number) {
@@ -1187,11 +1258,12 @@ export class Game {
     this.menu("race");
   }
   private cups() {
-    this.hud.races(this.save, (id) => this.startRace(id), (id) => this.buyPart(id));
+    this.hud.races(this.save, (id) => this.startRace(id), (id) => this.buyPart(id), this.asking);
   }
   private buyPart(id: PartId) {
     const s = this.save, price = PARTS.find((p) => p.id === id)!.prices[s.tune[id]];
     if (!price || s.money < price) return this.sound.crash(3);
+    if (!this.sure(`parts:${id}`, null)) return this.mode === "garage" ? this.shelves() : this.cups();
     s.money -= price;
     s.tune[id]++;
     store(s);
@@ -1204,6 +1276,7 @@ export class Game {
   startRace(id: CupId, seed?: number) {
     if (!isOpen(id, this.save.cups)) return;
     this.online.close();
+    this.remember(`cup:${id}`);
     this.begin(CUPS.find((c) => c.id === id)!, raceTune(this.save.vehicle, this.save.tune), seed);
   }
   private begin(cup: Cup, tune: Tune, seed?: number, online: Race["online"] = null) {

@@ -62,8 +62,13 @@ export const TOPPERS: readonly Extra[] = [
 export const LIGHTS: readonly Extra[] = [
   { id: "none", name: "No lights", price: 0 }, { id: "gold", name: "Gold glow", price: 400, color: "#ffb52e" }, { id: "blue", name: "Blue glow", price: 600, color: "#1fb8ff" }, { id: "pink", name: "Pink glow", price: 600, color: "#ff3f9f" }, { id: "green", name: "Green glow", price: 800, color: "#4dff88" },
 ];
-export interface Look { wheels: string; decal: string; topper: string; lights: string }
-export const SHELVES = { wheels: WHEELS, decal: DECALS, topper: TOPPERS, lights: LIGHTS } as const;
-export const PLAIN_LOOK: Look = { wheels: "chrome", decal: "none", topper: "none", lights: "none" };
+/** Seat covers. "Matching" takes the colour that belongs to the paint. */
+export const SEATS: readonly Extra[] = [
+  { id: "paint", name: "Matching", price: 0 }, { id: "cream", name: "Cream", price: 200, color: "#f3e3c0" }, { id: "wine", name: "Wine velvet", price: 350, color: "#7a1230" }, { id: "teal", name: "Peacock silk", price: 450, color: "#0f8a86" },
+  { id: "saffron", name: "Saffron", price: 450, color: "#f08a1a" }, { id: "night", name: "Black leather", price: 800, color: "#25222b" },
+];
+export interface Look { wheels: string; decal: string; topper: string; lights: string; seats: string }
+export const SHELVES = { wheels: WHEELS, decal: DECALS, topper: TOPPERS, lights: LIGHTS, seats: SEATS } as const;
+export const PLAIN_LOOK: Look = { wheels: "chrome", decal: "none", topper: "none", lights: "none", seats: "paint" };
 /** How something you own is written in the save. */
 export const ownKey = (kind: keyof Look, id: string) => `${kind}:${id}`;

@@ -38,9 +38,28 @@ Flips, rolls, long jumps, drifts, close calls and perfect landings go into a com
 - `src/sim/sky/rig.ts`: how the rickshaw drives on them and flies (feel numbers are in `SKY`). The city keeps its own driving in `rickshaw.ts`.
 - `src/sim/stunts.ts`: points and combos.
 
+## More ways to play
+
+- **Open World**: three gates lead out of the city to villages, mustard fields, a highway, a railway crossing, a temple hill, a new town and a beach road. Twelve places to find; the map (N) takes you back to any of them. `src/sim/land.ts` has the land, `src/render/country.ts` its picture.
+- **Taxi**: rides and deliveries for your own company, which grows in six steps. `src/sim/taxi.ts`
+- **Police**: five cases, up to five stars. Break the line of sight and hide. `src/sim/police.ts`
+- **Rooftops, Giant, Derby**: races over the houses, a rickshaw as tall as a house, and arenas where the last one rolling wins. `src/sim/sky/roofs.ts`, `giant.ts`, `derby.ts`
+- **Ghosts**: your best or last run drives along, in cups and levels. Kept on this device only.
+- Day, night and weather change light and grip, and passengers comment on your driving in Hinglish or Hindi.
+
+## Multiplayer
+
+Up to six real people in a room: races in the city, over the roofs and in the sky, or just driving around together. Nobody is ever replaced by a computer driver. It needs the small server in `server/`, which decides progress, times and places.
+
+```bash
+npm run server
+```
+
+How to put it on the internet, and the one setting the game needs (`VITE_SERVER_URL`), is in `server/README.md`. Without that setting the game is complete, but has no Multiplayer button.
+
 ## Progress
 
-Stories, races and stunts all give rupees and experience. Levels open four more rickshaws (`src/vehicles.ts`). There are three challenges a day, thirteen achievements and a list of records (`src/progress.ts`). Records are only kept on this device: there are no made-up players. To add an online list, give `Board` another implementation.
+Stories, races and stunts all give rupees and experience. Levels open four more rickshaws (`src/vehicles.ts`). There are three challenges a day, twenty-three achievements and a list of records (`src/progress.ts`). Records are only kept on this device: there are no made-up players. To add an online list, give `Board` another implementation.
 
 Saves have a version number (`src/save.ts`). A save from before version 2 is carried over and the old text is kept under `memory-rickshaw:save:backup`.
 
@@ -57,7 +76,8 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 | `npm run build` | Checks the code and makes the final files in `dist/` |
 | `npm run crazygames` | Makes the file to upload: `release/memory-rickshaw-crazygames.zip` |
 | `npm run crazygames:test` | Plays that version at http://localhost:5183, with test ads |
-| `npm test` | Tests the driving, rides, races, sky levels, stunts, saves, traffic, places and 3D shapes |
+| `npm run server` | Builds and starts the multiplayer server on port 8787 |
+| `npm test` | Tests the multiplayer server with two clients, the driving, rides, races, sky levels, stunts, saves, traffic, places and 3D shapes |
 
 ## Controls
 
@@ -72,6 +92,7 @@ Open http://localhost:5180. To try it on your phone (same Wi-Fi), use `npm run p
 | Barrel roll in the air | Space with A or D | DRIFT and steer |
 | Horn | H | HORN |
 | Back to the road or the last gate | R | Road button |
+| Map | N | Tap the round map |
 | Pause / sound | Esc or P / M | Pause button |
 
 ## Where things are

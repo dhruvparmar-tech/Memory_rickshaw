@@ -35,7 +35,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Title: the name and the modes on the left, the rickshaw on the right. */
-#title { display: grid; grid-template-columns: min(590px, 56vw); align-content: center; justify-items: start; gap: 18px; padding: var(--t) var(--r) var(--b) max(4.5vw, var(--l)); background: linear-gradient(90deg, rgb(70 22 30 / 0.78), rgb(70 22 30 / 0.34) 52%, rgb(70 22 30 / 0) 72%); overflow: auto; touch-action: pan-y; scrollbar-width: none; }
+#title { display: grid; grid-template-columns: min(590px, 56vw); align-content: safe center; justify-items: start; gap: 18px; padding: var(--t) var(--r) var(--b) max(4.5vw, var(--l)); background: linear-gradient(90deg, rgb(70 22 30 / 0.78), rgb(70 22 30 / 0.34) 52%, rgb(70 22 30 / 0) 72%); overflow: auto; touch-action: pan-y; scrollbar-width: none; }
 h1 { font: 400 clamp(50px, 7.4vw, 104px) / 0.86 var(--paint); color: var(--yellow); text-shadow: 0.022em 0.028em 0 var(--maroon), 0.045em 0.056em 0 var(--maroon-deep), 0 0.12em 0.3em rgb(40 10 10 / 0.35); }
 h1 span { display: block; }
 h1 span + span { color: var(--cream); }
@@ -49,6 +49,16 @@ h1 span + span { color: var(--cream); }
 .card:hover::before { transform: scale(1.05); }
 .card:active { transform: translateY(4px); box-shadow: inset 0 0 0 2.5px var(--yellow), 0 1px 0 var(--maroon-deep); }
 .card.sky { grid-column: 1 / -1; min-height: 158px; padding: 16px 20px 13px; --art: url("/cards/sky.webp"); }
+.card.sky:has(+ .go:not([hidden])) { grid-column: 1 / -2; }
+.card.go { background: var(--yellow); }
+.card.go::before, .card.go::after { display: none; }
+.card.go[hidden] { display: none; }
+.card.go b, .card.go small { color: var(--maroon-deep); text-shadow: none; }
+.card.online, .card.garage { grid-column: span 2; }
+.card.online[hidden] + .garage { grid-column: 1 / -1; }
+.card.online[hidden] { display: none; }
+.card.world { --art: url("/cards/world.webp"); }
+.card.world b { font-size: clamp(17px, 1.75vw, 22px); white-space: nowrap; }
 .card.sky b { font-size: 46px; }
 .card.sky small { font-size: 17px; }
 .card.drive { --art: url("/cards/drive.webp"); }
@@ -98,7 +108,12 @@ h1 span + span { color: var(--cream); }
 .keys div { display: contents; }
 .keys dt { font-weight: 700; color: var(--yellow); }
 .keys dd { margin: 0; }
-.touch .keys:not([hidden]) { display: none; }
+.controls { margin: 0; }
+/* The list of keys takes the place of the buttons while it is open. */
+#pause:not(.keys-open) .keys, #pause:not(.keys-open) .controls { display: none !important; }
+#pause.keys-open .grid > :not(#p-controls), #pause.keys-open .plate > .plain, #pause.keys-open #resume { display: none; }
+#pause.keys-open .grid { grid-template-columns: 1fr; order: 2; }
+.touch #keys-road, .touch #keys-sky, body:not(.touch) #keys-touch { display: none !important; }
 #wait { display: grid; place-items: center; background: rgb(60 20 25 / 0.42); }
 #wait .paint { font-size: 28px; }
 #result { background: linear-gradient(rgb(60 20 25 / 0.12), rgb(60 20 25 / 0.55)); place-items: end center; padding-bottom: 6vh; }
@@ -356,6 +371,7 @@ h1 span + span { color: var(--cream); }
 
 /* Multiplayer */
 #net { position: absolute; left: var(--l); bottom: calc(var(--b, 14px) + 196px); font-weight: 700; font-size: 14px; padding: 4px 10px 3px; border-radius: 6px; background: rgb(77 11 18 / 0.72); font-variant-numeric: tabular-nums; }
+.touch #net { top: calc(var(--t) + 106px); bottom: auto; font-size: 12px; padding: 3px 8px 2px; }
 #net.bad, #on-state.bad { color: var(--yellow); }
 #on-state { font-weight: 700; text-align: right; max-width: 60%; }
 #online .field { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 14px; font-weight: 700; }
@@ -372,7 +388,9 @@ h1 span + span { color: var(--cream); }
 #on-rooms { display: grid; gap: 6px; }
 #on-rooms button { display: flex; justify-content: space-between; align-items: center; }
 #on-room:not([hidden]) { display: grid; gap: 14px; }
-#on-where { display: flex; align-items: center; gap: 18px; }
+#on-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+#on-copy { white-space: nowrap; }
+#online header { gap: 14px; }
 #on-show { font: 400 44px/1 var(--paint); letter-spacing: 0.12em; color: var(--yellow); -webkit-user-select: text; user-select: text; }
 #on-seats { list-style: none; display: grid; gap: 6px; margin: 8px 0 0; padding: 0; }
 #on-seats li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; background: var(--maroon-deep); font-weight: 700; }
@@ -464,8 +482,9 @@ body:has(#health:not([hidden])) #skybar { display: none; }
   #modes { gap: 8px; }
   .card small { display: none; }
   .card.sky small { display: block; }
-  .card b { font-size: 19px; }
-  .card { padding: 10px 11px 8px; }
+  .card b { font-size: min(19px, 3.9vw); }
+  .card.world b { font-size: min(19px, 3.9vw); white-space: normal; }
+  .card { padding: 10px 9px 8px; }
   .card.sky b { font-size: 38px; }
   .card.sky small { font-size: 15px; }
   #sky-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -488,6 +507,7 @@ body:has(#health:not([hidden])) #skybar { display: none; }
   .touch #tools { gap: 6px; }
   .touch #tools button { width: 42px; height: 42px; }
   .touch #purse { font-size: 19px; }
+  .touch #net { top: auto; bottom: calc(var(--b) + 112px); }
   .touch #hud #tricks { top: calc(var(--t) + 236px); }
   .touch #hud #combo { top: calc(var(--t) + 176px); }
   #hud #split { top: 25%; }
@@ -495,7 +515,7 @@ body:has(#health:not([hidden])) #skybar { display: none; }
   .s-pick button { font-size: 13px; }
 }
 @media (max-height: 830px) and (min-aspect-ratio: 1/1) {
-  #title { gap: 12px; }
+  #title { gap: 10px; }
   h1 { font-size: clamp(40px, 11.5vh, 84px); }
   .card.sky { min-height: 120px; }
   .card { min-height: 78px; }
@@ -507,9 +527,11 @@ body:has(#health:not([hidden])) #skybar { display: none; }
   h1 { font-size: clamp(30px, 10vh, 54px); }
   h1 span { display: inline; }
   .lead, #album { display: none; }
-  #modes { gap: 8px; }
-  .card { min-height: 0; height: 15.5vh; padding: 7px 11px 5px; }
-  .card.sky { min-height: 0; height: 24vh; padding: 9px 14px 7px; }
+  #modes { gap: 7px; }
+  .card { min-height: 0; height: 13.4vh; padding: 7px 11px 5px; }
+  .card.sky, .card.go { min-height: 0; height: 18vh; padding: 9px 14px 7px; }
+  .card.world b { font-size: 16px; }
+  #driver .plain { white-space: nowrap; min-height: 38px; padding: 6px 12px; }
   .card.sky b { font-size: 30px; }
   .card b { font-size: 20px; }
   .card small { font-size: 12px; }

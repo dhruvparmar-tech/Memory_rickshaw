@@ -68,6 +68,8 @@ export interface Save {
   daily: { day: string; counts: Partial<Record<Count, number>>; paid: string[]; /** Coins found in the city today. */ city: number[] };
   /** Best time of every police case, and how often you got away. */
   chase: { best: Record<number, number>; escapes: number };
+  /** What you played last, for the Continue button: "drive", "world", "taxi", "chase", "cup:..." or "sky:...". */
+  last: string;
   /** Districts you have been to. */
   places: string[];
   /** Playing with others: your name there, and the last races that were paid. */
@@ -105,7 +107,7 @@ const noCounts = (): Record<Count, number> => ({ races: 0, jumps: 0, points: 0, 
 const fresh = (): Save => ({
   money: 0, done: [], stars: {}, fares: 0, paint: "classic", horn: "city", owned: ["classic", "city"], quality: "auto", tune: { ...STOCK }, cups: {}, races: 0,
   version: VERSION, xp: 0, vehicle: "classic", vehicles: ["classic"], look: { ...PLAIN_LOOK }, sky: { best: {}, flowers: [], tasks: [], squares: [] },
-  records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, chase: { best: {}, escapes: 0 }, places: [], online: { name: "", races: 0, wins: 0, paid: [] }, taxi: { level: 1, jobs: 0, earned: 0, perfect: 0 }, badges: [], boards: {},
+  records: { combo: 0, jump: 0, air: 0, speed: 0 }, total: noCounts(), daily: { day: "", counts: {}, paid: [], city: [] }, chase: { best: {}, escapes: 0 }, last: "", places: [], online: { name: "", races: 0, wins: 0, paid: [] }, taxi: { level: 1, jobs: 0, earned: 0, perfect: 0 }, badges: [], boards: {},
   settings: { camera: "third", distance: 1, sound: 1, music: 1, shake: true, city: "cycle", ghost: "best", weather: "changing", speech: "hinglish", voice: false },
 });
 
@@ -150,6 +152,7 @@ function second(s: Save, raw: Record<string, unknown>) {
   s.chase = { best: {}, escapes: Math.floor(num(ch.escapes)) };
   for (const [k, v] of Object.entries(isBox(ch.best) ? ch.best : {})) if (/^[0-4]$/.test(k) && num(v) > 0) s.chase.best[Number(k)] = num(v);
   s.taxi = { level: Math.floor(num(tx.level, 1, 6, 1)), jobs: Math.floor(num(tx.jobs)), earned: Math.floor(num(tx.earned)), perfect: Math.floor(num(tx.perfect)) };
+  s.last = typeof raw.last === "string" ? raw.last.slice(0, 40) : "";
   s.places = words(raw.places);
   const on = isBox(raw.online) ? raw.online : {};
   s.online = { name: typeof on.name === "string" ? on.name.slice(0, 32) : "", races: Math.floor(num(on.races)), wins: Math.floor(num(on.wins)), paid: words(on.paid).slice(-30) };

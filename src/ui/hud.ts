@@ -22,7 +22,7 @@ export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "re
 export interface Dot { x: number; z: number; color: string; big?: boolean }
 export type Shelf = "vehicle" | "paint" | keyof Look | "parts" | "horn";
 const TABS: readonly [Shelf, string, string][] = [
-  ["vehicle", "Vehicles", "Each one drives differently in races and in the sky."], ["paint", "Paint", ""], ["wheels", "Wheels", ""], ["decal", "Roof art", ""], ["topper", "On top", ""], ["lights", "Lights", ""],
+  ["vehicle", "Vehicles", "Each one drives differently in races and in the sky."], ["paint", "Paint", ""], ["wheels", "Wheels", ""], ["decal", "Roof art", ""], ["topper", "On top", ""], ["lights", "Lights", ""], ["seats", "Seats", ""],
   ["parts", "Upgrades", "For races and the sky. Rides always use the ordinary engine; only the nitro tank helps everywhere."], ["horn", "Horn", ""],
 ];
 /** What happened, for the results screen of any mode. */
@@ -186,21 +186,23 @@ export class Hud {
     const paid = save.daily.day === dayOf() ? save.daily.paid : [], left = dailyTasks(dayOf()).filter((t) => !paid.includes(t.id)).length;
     $("badge-dot").hidden = !left;
     $("badge-dot").textContent = String(left);
-    $("drive-text").textContent = save.done.length < STORY_ORDER.length ? `Open world · passenger ${save.done.length + 1} of ${STORY_ORDER.length}` : "The open world";
+    $("drive-text").textContent = save.done.length < STORY_ORDER.length ? `Passenger ${save.done.length + 1} of ${STORY_ORDER.length}` : "Every story told";
+    $("world-text").textContent = save.places.length < DISTRICTS.length ? `${save.places.length} of ${DISTRICTS.length} places found` : "All twelve places found";
     this.purse(save.money);
   }
 
   /* ------------------------------------------------------------------ garage */
 
   tab: Shelf = "vehicle";
-  garage(save: Save, pick: (kind: Shelf, id: string) => void) {
+  /** `asking`: what was tapped once and is being tried on. */
+  garage(save: Save, pick: (kind: Shelf, id: string) => void, asking: string | null = null) {
     $("g-tabs").replaceChildren(...TABS.map(([id, name]) => {
       const b = el("button", name);
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(id === this.tab));
       b.addEventListener("click", () => {
         this.tab = id;
-        this.garage(save, pick);
+        pick(id, "");
         $("garage").querySelector(".plate")!.scrollTop = 0;
       });
       return b;
@@ -211,7 +213,9 @@ export class Hud {
     const item = (q: { id: string; name: string; price: number }, now: boolean, owned: boolean, before?: HTMLElement, after?: HTMLElement) => {
       const b = el("button"), t = el("span", q.name);
       b.setAttribute("aria-pressed", String(now));
-      t.append(el("small", now ? "In use" : owned ? "Yours" : rupees(q.price)));
+      const ask = asking === `${kind}:${q.id}`, short = q.price - save.money;
+      t.append(el("small", now ? "In use" : owned ? "Yours" : !ask ? rupees(q.price) : short > 0 ? `${rupees(short)} more needed` : `Tap again to buy for ${rupees(q.price)}`));
+      b.classList.toggle("ask", ask);
       if (before) b.append(before);
       b.append(t);
       if (after) b.append(after);
@@ -249,11 +253,11 @@ export class Hud {
     }));
     else if (kind === "paint") shelf.replaceChildren(...PAINTS.map((q) => item(q, q.id === save.paint, save.owned.includes(q.id), dot(`linear-gradient(${q.roof} 50%, ${q.body} 50%)`))));
     else if (kind === "horn") shelf.replaceChildren(...HORNS.map((q) => item(q, q.id === save.horn, save.owned.includes(q.id))));
-    else if (kind === "parts") shelf.replaceChildren(...this.parts(save, (id) => pick("parts", id)));
+    else if (kind === "parts") shelf.replaceChildren(...this.parts(save, (id) => pick("parts", id), asking));
     else shelf.replaceChildren(...SHELVES[kind].map((q) => item(q, save.look[kind] === q.id, q.price === 0 || save.owned.includes(ownKey(kind, q.id)), q.color ? dot(q.color) : undefined)));
     this.purse(save.money);
   }
-  private parts(save: Save, buy: (id: PartId) => void) {
+  private parts(save: Save, buy: (id: PartId) => void, asking: string | null) {
     return PARTS.map((p) => {
       const level = save.tune[p.id], price = p.prices[level];
       const box = el("article"), text = el("div"), dots = el("span", "", "dots");
@@ -261,7 +265,7 @@ export class Hud {
       dots.setAttribute("role", "img");
       dots.setAttribute("aria-label", `Level ${level} of ${LEVELS}`);
       text.append(el("b", p.name), el("small", p.about), dots);
-      const b = el("button", price ? rupees(price) : "Best", "plain solid");
+      const b = el("button", !price ? "Best" : asking === `parts:${p.id}` ? `Buy for ${rupees(price)}?` : rupees(price), "plain solid");
       b.disabled = !price || save.money < price;
       b.setAttribute("aria-label", price ? `${p.name} level ${level + 1} for ${rupees(price)}` : `${p.name}: best level`);
       b.addEventListener("click", () => buy(p.id));
@@ -275,7 +279,7 @@ export class Hud {
   /** The line of the race on the round map. */
   track: readonly { x: number; z: number }[] | null = null;
 
-  races(save: Save, go: (id: CupId) => void, buy: (id: PartId) => void) {
+  races(save: Save, go: (id: CupId) => void, buy: (id: PartId) => void, asking: string | null = null) {
     $("cups").replaceChildren(...CUPS.map((c, i) => {
       const open = isOpen(c.id, save.cups), best = save.cups[c.id];
       const box = el("article"), b = el("button", open ? "Start" : "Locked", "plain solid");
@@ -287,7 +291,7 @@ export class Hud {
       box.append(text, b);
       return box;
     }));
-    $("parts").replaceChildren(...this.parts(save, buy));
+    $("parts").replaceChildren(...this.parts(save, buy, asking));
     this.purse(save.money);
   }
   raceBar(r: Race | null, gap: number | null = null) {
@@ -308,6 +312,16 @@ export class Hud {
   banner(text: string) {
     this.place.textContent = text;
     replay(this.place);
+  }
+  /** `name`: what Continue goes on with, or null when there is nothing yet. */
+  again(name: string | null) {
+    $("continue").hidden = name === null;
+    if (name !== null) $("continue-text").textContent = name;
+  }
+  controls(open: boolean) {
+    $("pause").classList.toggle("keys-open", open);
+    $("p-controls").textContent = open ? "Back" : "Controls";
+    $("p-controls").setAttribute("aria-expanded", String(open));
   }
   /** The line with the others of your room. */
   net(text: string | null, bad = false) {

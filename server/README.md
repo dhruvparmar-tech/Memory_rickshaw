@@ -8,7 +8,9 @@ Without it the whole game works, except for the Multiplayer button, which is the
     npm run server        # builds and starts it on port 8787
     npm run dev           # in a second terminal: the game on http://localhost:5180
 
-In development the game looks for `ws://localhost:8787` by itself. Open the game in two windows to play against yourself.
+In development the game looks for `ws://localhost:8787` by itself. To play against yourself, open the
+second one in a private window or another browser: two windows of the same browser share one save, and the last one to
+write wins.
 
 ## On the internet
 

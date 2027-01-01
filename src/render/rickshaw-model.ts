@@ -1,6 +1,6 @@
 /** The star of the game: a proud, painted, flower-covered auto-rickshaw. */
 import { AdditiveBlending, Color, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, PointLight, ShaderMaterial, SpotLight, DoubleSide, type Texture } from "three";
-import { PLAIN_LOOK, LIGHTS, WHEELS, type Look, type VehicleId } from "../vehicles";
+import { PLAIN_LOOK, LIGHTS, SEATS, WHEELS, type Look, type VehicleId } from "../vehicles";
 import { dialAngle, dialArt, KITS, roofArt, roofPatch, TOPS } from "./kit";
 import { Geo, glow, rgb, S, shade, type P3, type RGB } from "./geo";
 import { Actor } from "./people";
@@ -196,7 +196,7 @@ export class RickshawModel {
       w.geometry.dispose();
       this.root.remove(w);
     }
-    const body = rgb(p.body), roof = rgb(p.roof), trim = rgb(p.trim), seat = rgb(p.seat);
+    const body = rgb(p.body), roof = rgb(p.roof), trim = rgb(p.trim), seat = rgb(SEATS.find((s) => s.id === look.seats)?.color ?? p.seat);
     const add = (g: Geo, m: Mesh["material"], to: Group, uv = false) => {
       const o = new Mesh(g.build({ uv }), m);
       o.castShadow = o.receiveShadow = true;

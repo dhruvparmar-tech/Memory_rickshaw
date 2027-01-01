@@ -28,7 +28,9 @@
       </div>
       <nav id="modes" aria-label="Game modes">
         <button id="open-sky-1" class="card sky"><b>Sky Stunt</b><small>Loops, flips and giant ramps, high above the city</small></button>
-        <button id="drive" class="card drive"><b>Drive</b><small id="drive-text">The open city</small></button>
+        <button id="continue" class="card go" hidden><b>Continue</b><small id="continue-text"></small></button>
+        <button id="drive" class="card drive"><b>Drive</b><small id="drive-text">Passengers and stories</small></button>
+        <button id="open-world-1" class="card world"><b>Open World</b><small id="world-text">Twelve places to find</small></button>
         <button id="open-taxi-1" class="card taxi"><b>Taxi</b><small>Build a company</small></button>
         <button id="open-chase-1" class="card chase"><b>Police</b><small>Run, hide, escape</small></button>
         <button id="open-race-1" class="card race"><b>Race</b><small>Three cups</small></button>
@@ -103,6 +105,7 @@
           <button id="open-taxi-2" class="plain solid">Taxi jobs</button>
           <button id="open-race-2" class="plain solid">Race</button>
           <button id="open-board-2" class="plain solid">Challenges</button>
+          <button id="p-controls" class="plain solid" aria-expanded="false">Controls</button>
           <button id="to-title" class="plain solid">Main menu</button>
         </div>
         <button id="quit-online" class="plain" hidden>Leave the room</button>
@@ -110,6 +113,14 @@
         <button id="quit-sky" class="plain" hidden>Back down to the city</button>
         <button id="quit-job" class="plain" hidden>Stop this job</button>
         <button id="leave" class="plain" hidden>Let the passenger out here</button>
+        <h3 class="controls">Controls</h3>
+        <dl class="keys" id="keys-touch">
+          <div><dt>Left thumb</dt><dd>slide to steer</dd></div>
+          <div><dt>Go, Brake</dt><dd>drive, slow down and go back</dd></div>
+          <div><dt>Drift</dt><dd>slide round corners for a boost</dd></div>
+          <div><dt>Nitro</dt><dd>full speed while the tank lasts</dd></div>
+          <div><dt>In the air</dt><dd>Go or Brake flips, Drift and steer rolls</dd></div>
+        </dl>
         <dl class="keys" id="keys-road">
           <div><dt>Arrows or W A S D</dt><dd>drive</dd></div>
           <div><dt>Space</dt><dd>handbrake and drift</dd></div>
@@ -117,6 +128,9 @@
           <div><dt>C</dt><dd>camera</dd></div>
           <div><dt>R</dt><dd>back to the road</dd></div>
           <div><dt>H</dt><dd>horn</dd></div>
+          <div><dt>N</dt><dd>map</dd></div>
+          <div><dt>M</dt><dd>sound on or off</dd></div>
+          <div><dt>Esc or P</dt><dd>this menu</dd></div>
         </dl>
         <dl class="keys" id="keys-sky">
           <div><dt>In the air: W or S</dt><dd>front flip, back flip</dd></div>

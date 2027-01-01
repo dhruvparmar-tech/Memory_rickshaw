@@ -32,4 +32,12 @@ Work happens on the branch `world-expansion`; `main` is the live 2.0 version. Ev
 - [x] H. Giant rickshaw challenges
 - [x] I. Open world: districts outside the city, world map
 - [x] J. Online multiplayer: own server, rooms, races in the city, on roofs and in the sky, free roam. Played with two browser clients on one computer; the server is not hosted anywhere yet
-- [ ] K. Menu for all modes, achievements, phones, performance
+- [x] K. Menu for all modes with Continue, seat covers, buying asks twice, controls page, phone layouts, every mode played again
+
+## Still open
+
+- [ ] Put the multiplayer server on a host and set `VITE_SERVER_URL` in Vercel (needs an account; steps in `server/README.md`)
+- [ ] Play over the real internet, on real phones, and with more than two people
+- [ ] Online derby and online time trials. A derby needs the server to work out the damage itself
+- [ ] Police do not follow outside the city walls
+- [ ] Two windows of one browser share one save; the last one to write wins
