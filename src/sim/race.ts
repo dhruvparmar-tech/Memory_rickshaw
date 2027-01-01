@@ -223,6 +223,8 @@ export interface Racer {
   time: number | null;
   strip: number;
   bot: Mind | null;
+  /** Somebody far away: the server says where they are. */
+  far?: number;
 }
 /** A rival's head: how fast they dare to go, and what is going wrong at the moment. */
 interface Mind {
@@ -274,11 +276,12 @@ export class Race {
   private readonly rng: Rng;
 
   /** `nitro`: the player has a tank, so the rivals get bursts too. */
-  constructor(readonly cup: Cup, world: World, car: Rickshaw, tune: Tune, seed = Date.now(), private readonly nitro = false) {
+  constructor(readonly cup: Cup, world: World, car: Rickshaw, tune: Tune, seed = Date.now(), private readonly nitro = false, readonly online: { slot: number; others: readonly { id: number; name: string }[] } | null = null) {
     this.rng = new Rng(seed);
     this.track = new Track(cup);
     const [lo, hi] = cup.pace;
-    RIVALS.forEach((r, i) => {
+    if (online) for (const o of online.others) this.racers.push({ name: o.name, car: new Rickshaw(world), total: -5, off: 0, lost: 0, time: null, strip: -9, bot: null, far: o.id });
+    else RIVALS.forEach((r, i) => {
       const pace = lo + ((hi - lo) * i) / 5 + this.rng.range(-0.012, 0.012);
       const c = new Rickshaw(world);
       c.tune = { ...ORDINARY, top: pace, power: 0.9 + (pace - 0.86) * 1.5 };
@@ -287,6 +290,11 @@ export class Race {
     car.tune = tune;
     this.me = { name: "You", car, total: 0, off: 0, lost: 0, time: null, strip: -9, bot: null };
     this.racers.push(this.me);
+    if (online) {
+      this.me.total = Race.grid(online.slot);
+      this.put(this.me, Race.lane(online.slot));
+      return;
+    }
     // The fastest stand in front and you stand at the back: every race is a hunt.
     [...this.racers.slice(0, 6).reverse(), this.me].forEach((r, i) => {
       r.total = Race.grid(i);
@@ -342,8 +350,8 @@ export class Race {
       if (r.car.events.some((e) => e.type === "splash")) this.put(r);
       r.car.events.length = 0;
     }
-    this.touch();
-    for (const r of this.racers) this.follow1(r);
+    if (!this.online) this.touch();
+    for (const r of this.racers) if (r.far === undefined) this.follow1(r);
     this.gates();
     const place = this.order().indexOf(this.me) + 1;
     if (place !== this.place && this.me.time === null) this.events.push({ type: "place", place });

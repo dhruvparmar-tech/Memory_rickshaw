@@ -6,7 +6,9 @@ import { HORNS, PAINTS, type Save, type Settings } from "../save";
 import { CHOWK, HALF_X, HALF_Z, LAKE_X, ROAD_X, ROAD_Z, type CityPlan } from "../sim/plan";
 import { CUPS, isOpen, LEVELS, PARTS, type CupId, type PartId, type Race } from "../sim/race";
 import { districtAt, DISTRICTS, inTown, type Land } from "../sim/land";
-import { STORIES, STORY_ORDER, type Result } from "../sim/rides";
+import type { NetState } from "../net/client";
+import { courseOf, COURSES, SEATS, type Course, type Result, type RoomInfo } from "../net/protocol";
+import { STORIES, STORY_ORDER, type Result as Ride } from "../sim/rides";
 import { GIANTS } from "../sim/sky/giant";
 import { ALL_LEVELS, levelOpen, LEVELS as SKY_LEVELS, type SkyLevel, type SkyLevelId } from "../sim/sky/levels";
 import { DERBIES } from "../sim/sky/derby";
@@ -16,7 +18,7 @@ import type { StuntBook, StuntEvent } from "../sim/stunts";
 import { ownKey, SHELVES, VEHICLES, type Look } from "../vehicles";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas";
+export type ScreenName = "loading" | "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas" | "online";
 export interface Dot { x: number; z: number; color: string; big?: boolean }
 export type Shelf = "vehicle" | "paint" | keyof Look | "parts" | "horn";
 const TABS: readonly [Shelf, string, string][] = [
@@ -70,7 +72,7 @@ export class Hud {
 
   screen(name: ScreenName) {
     document.body.dataset.screen = name;
-    for (const id of ["title", "pause", "garage", "result", "race", "podium", "sky", "skyend", "board", "settings", "atlas"]) $(id).toggleAttribute("inert", name !== id);
+    for (const id of ["title", "pause", "garage", "result", "race", "podium", "sky", "skyend", "board", "settings", "atlas", "online"]) $(id).toggleAttribute("inert", name !== id);
     // A button that was just pressed must not react to Space or Enter while driving.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
@@ -158,7 +160,7 @@ export class Hud {
     }));
   }
 
-  result(r: Result, face: string) {
+  result(r: Ride, face: string) {
     $<HTMLImageElement>("r-face").src = face;
     $("r-name").textContent = r.name;
     $("r-bye").textContent = `“${r.bye}”`;
@@ -294,6 +296,7 @@ export class Hud {
     if (!r) return;
     const t = Math.max(0, r.me.time ?? r.clock);
     set("rb-place", String(r.place));
+    set("rb-of", `/${r.racers.length}`);
     set("rb-lap", r.cup.laps > 1 ? `Lap ${r.lapNow}/${r.cup.laps}` : `${Math.max(0, Math.min(99, Math.floor((r.me.total / r.distance) * 100)))}%`);
     set("rb-time", clock(t) + (gap === null ? "" : `  ${gap > 0 ? "+" : "−"}${Math.abs(gap).toFixed(1)}`));
   }
@@ -305,6 +308,75 @@ export class Hud {
   banner(text: string) {
     this.place.textContent = text;
     replay(this.place);
+  }
+  /** The line with the others of your room. */
+  net(text: string | null, bad = false) {
+    $("net").hidden = text === null;
+    $("net").classList.toggle("bad", bad);
+    if (text !== null) set("net", text);
+  }
+  /** The lobby: the door first, then the room. */
+  online(o: { state: NetState; note: string; room: RoomInfo | null; me: number; rooms: readonly { code: string; mode: string; course: Course; n: number }[]; join(code: string): void }) {
+    const room = o.room, busy = o.state === "connecting";
+    $("on-state").textContent = o.note || (busy ? "Calling the server… this can take a minute if it was asleep." : o.state === "lost" ? "Connection lost. Trying again…" : o.state === "on" ? "Connected" : "Not connected");
+    $("on-state").classList.toggle("bad", !!o.note || o.state === "lost");
+    $("on-door").hidden = !!room;
+    $("on-room").hidden = !room;
+    $("online-ok").textContent = room ? "Leave the room" : "Back";
+    for (const id of ["on-race", "on-roam", "on-make-race", "on-make-roam"]) $<HTMLButtonElement>(id).disabled = busy;
+    if (!room) {
+      $("on-rooms").replaceChildren(...(o.rooms.length ? o.rooms.map((r) => {
+        const b = el("button", "", "plain solid"), name = r.mode === "roam" ? "Driving around" : courseOf(r.course)?.name ?? "";
+        b.append(el("b", name), el("small", `${r.n} of ${SEATS}`));
+        b.addEventListener("click", () => o.join(r.code));
+        return b;
+      }) : [el("p", o.state === "on" ? "No open rooms at the moment. Open the first one!" : "", "note")]));
+      return;
+    }
+    const mine = room.seats.find((s) => s.id === o.me), host = room.host === o.me, racing = room.state === "race";
+    $("on-show").textContent = room.code;
+    $("on-seats").replaceChildren(...room.seats.map((s) => {
+      const li = el("li", "", s.id === o.me ? "me" : ""), paint = PAINTS.find((p) => p.id === s.paint) ?? PAINTS[0]!, dot = el("i");
+      dot.style.background = `linear-gradient(${paint.roof} 45%, ${paint.body} 45%)`;
+      li.append(dot, el("span", s.name + (s.id === room.host ? " (host)" : "")), el("small", !s.here ? "reconnecting…" : s.racing ? "racing" : s.ready ? "ready" : "not ready", s.ready ? "ok" : ""));
+      return li;
+    }));
+    const pick = $<HTMLSelectElement>("on-course");
+    if (!pick.options.length) for (const group of new Set(COURSES.map((c) => c.group))) {
+      const g = document.createElement("optgroup");
+      g.label = group;
+      g.append(...COURSES.filter((c) => c.group === group).map((c) => new Option(c.name, c.id)));
+      pick.append(g);
+    }
+    pick.value = room.course;
+    pick.disabled = !host || racing;
+    const alone = room.seats.length < 2;
+    $("on-note").textContent = racing ? "A race is on. You are in the next one." : alone ? "Waiting for a second person. Races are only against real people, so share the code." : host ? "You choose. Everybody drives the same ordinary engine." : "The host chooses. Everybody drives the same ordinary engine.";
+    const ready = $<HTMLButtonElement>("on-ready");
+    ready.hidden = racing;
+    ready.disabled = o.state !== "on";
+    ready.textContent = mine?.ready ? (alone ? "Ready. Waiting for somebody…" : "Ready. Waiting for the others…") : "I am ready";
+    ready.setAttribute("aria-pressed", String(!!mine?.ready));
+  }
+  /** The result of an online race, as the server decided it. */
+  standings(list: readonly Result[], me: number, course: string, more: string) {
+    const mine = list.find((r) => r.id === me), place = mine?.place ?? list.length, home = mine?.time != null;
+    $("p-title").textContent = !home ? "Out of time" : place === 1 ? "You won!" : `${nth(place)} place!`;
+    $("p-text").textContent = course;
+    $("p-list").replaceChildren(...list.map((q) => {
+      const li = el("li", "", q.id === me ? "me" : "");
+      li.append(el("span", q.name), el("span", q.time === null ? "did not finish" : clock(q.time)));
+      return li;
+    }));
+    $("p-prize").textContent = mine?.prize ? `+ ${rupees(mine.prize)}` : "No prize this time";
+    $("p-best").textContent = more;
+    this.exits("Back to the room", null, "Leave the room");
+  }
+  private exits(again: string, shop: string | null, city: string) {
+    $("p-again").textContent = again;
+    $("p-shop").hidden = shop === null;
+    $("p-shop").textContent = shop ?? "";
+    $("p-city").textContent = city;
   }
   podium(r: Race, prize: number, opened: string, more: string) {
     const place = r.order().indexOf(r.me) + 1;
@@ -320,6 +392,7 @@ export class Hud {
     }));
     $("p-prize").textContent = prize ? `+ ₹${prize.toLocaleString("en-IN")}` : "No prize this time";
     $("p-best").textContent = more;
+    this.exits("Race again", "Cups and workshop", "Back to the city");
     this.screen("podium");
   }
 

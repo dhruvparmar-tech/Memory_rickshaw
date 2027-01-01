@@ -73,6 +73,7 @@ class Player implements Link {
         return this.drop(4005, "old version");
       }
       this.who = m.who;
+      this.room?.dress(this.id, m.who);
       return this.send({ t: "hi", v: PROTOCOL, rooms: [...rooms.values()].filter((r) => r.inviting).slice(0, 12).map((r) => r.brief) });
     }
     if (!this.who) return;

@@ -74,6 +74,13 @@ export class Room {
     this.tell();
     return m.id;
   }
+  /** Other paint, other vehicle. The name stays, so nobody can pretend to be somebody else in the middle of a game. */
+  dress(id: number, who: Person) {
+    const m = this.members.find((q) => q.id === id);
+    if (!m || (m.paint === who.paint && m.vehicle === who.vehicle)) return;
+    [m.paint, m.vehicle] = [who.paint, who.vehicle];
+    this.tell();
+  }
   /** Back after a lost connection. */
   again(link: Link, key: string): number | null {
     const m = this.members.find((q) => q.key === key);

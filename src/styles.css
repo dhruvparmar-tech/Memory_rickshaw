@@ -30,7 +30,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #broken p + p { margin-top: 10px; }
 
 .screen { position: fixed; inset: 0; visibility: hidden; opacity: 0; transition: opacity 0.3s, visibility 0.3s; z-index: 3; }
-[data-screen="title"] #title, [data-screen="pause"] #pause, [data-screen="garage"] #garage, [data-screen="result"] #result, [data-screen="wait"] #wait, [data-screen="race"] #race, [data-screen="podium"] #podium, [data-screen="sky"] #sky, [data-screen="skyend"] #skyend, [data-screen="board"] #board, [data-screen="settings"] #settings, [data-screen="atlas"] #atlas { visibility: visible; opacity: 1; }
+[data-screen="title"] #title, [data-screen="pause"] #pause, [data-screen="garage"] #garage, [data-screen="result"] #result, [data-screen="wait"] #wait, [data-screen="race"] #race, [data-screen="podium"] #podium, [data-screen="sky"] #sky, [data-screen="skyend"] #skyend, [data-screen="board"] #board, [data-screen="settings"] #settings, [data-screen="atlas"] #atlas, [data-screen="online"] #online { visibility: visible; opacity: 1; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -59,6 +59,7 @@ h1 span + span { color: var(--cream); }
 .card.roof { --art: url("/cards/roof.webp"); }
 .card.derby { --art: url("/cards/derby.webp"); }
 .card.giant { --art: url("/cards/giant.webp"); }
+.card.online { --art: url("/cards/online.webp"); }
 #driver { width: 100%; display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-radius: 7px; background: rgb(90 15 22 / 0.8); }
 .lvl { display: grid; justify-items: center; line-height: 1; }
 .lvl small { font-size: 12px; font-weight: 700; }
@@ -273,11 +274,11 @@ h1 span + span { color: var(--cream); }
 #prizes .gone { opacity: 0; transform: translateX(40px); transition: 0.4s; animation: none; }
 @keyframes prize { from { opacity: 0; transform: translateX(80px); } }
 
-#sky, #skyend, #board, #settings, #atlas { display: grid; place-items: center; padding: 14px; background: rgb(60 20 25 / 0.42); }
-#sky .plate, #board .plate, #atlas .plate { width: min(1000px, calc(100vw - 40px)); max-width: none; text-align: left; padding: 22px 26px; }
-#sky .plate, #board .plate, #skyend .plate, #settings .plate, #atlas .plate { max-height: calc(100dvh - 40px); overflow: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--yellow) transparent; }
-#sky header, #board header, #atlas header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
-#sky h2, #board h2, #atlas h2 { font-size: 36px; line-height: 1; }
+#sky, #skyend, #board, #settings, #atlas, #online { display: grid; place-items: center; padding: 14px; background: rgb(60 20 25 / 0.42); }
+#sky .plate, #board .plate, #atlas .plate, #online .plate { width: min(1000px, calc(100vw - 40px)); max-width: none; text-align: left; padding: 22px 26px; }
+#sky .plate, #board .plate, #skyend .plate, #settings .plate, #atlas .plate, #online .plate { max-height: calc(100dvh - 40px); overflow: auto; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--yellow) transparent; }
+#sky header, #board header, #atlas header, #online header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+#sky h2, #board h2, #atlas h2, #online h2 { font-size: 36px; line-height: 1; }
 #sky-park { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-items: center; text-align: left; padding: 15px 18px 12px; border-radius: 7px; color: var(--maroon-deep); background: linear-gradient(100deg, var(--yellow) 30%, #ff9f5c); font-weight: 700; line-height: 1.25; transition: filter 0.15s, transform 0.15s; }
 #sky-park b { font: 400 30px/1 var(--paint); }
 #sky-park small { grid-column: 2; font-size: 14px; }
@@ -352,6 +353,36 @@ h1 span + span { color: var(--cream); }
 #atlas-list b { display: block; font: 400 18px/1.1 var(--paint); color: var(--yellow); }
 #atlas-list small { font-size: 13px; }
 #atlas-ok { margin-top: 12px; }
+
+/* Multiplayer */
+#net { position: absolute; left: var(--l); bottom: calc(var(--b, 14px) + 196px); font-weight: 700; font-size: 14px; padding: 4px 10px 3px; border-radius: 6px; background: rgb(77 11 18 / 0.72); font-variant-numeric: tabular-nums; }
+#net.bad, #on-state.bad { color: var(--yellow); }
+#on-state { font-weight: 700; text-align: right; max-width: 60%; }
+#online .field { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 14px; font-weight: 700; }
+#online input, #online select { font: 700 18px/1.2 var(--text); color: var(--cream); background: var(--maroon-deep); border: 0; border-radius: 6px; box-shadow: inset 0 0 0 2px rgb(255 210 63 / 0.55); padding: 10px 14px; min-height: 44px; min-width: 0; -webkit-user-select: text; user-select: text; touch-action: auto; }
+#online input::placeholder { color: inherit; opacity: 0.6; }
+#online input:focus-visible, #online select:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+#online select { width: 100%; }
+#online select:disabled { opacity: 0.75; }
+#on-name { flex: 1 1 200px; max-width: 320px; }
+#on-join { display: flex; gap: 8px; }
+#on-join input { flex: 1; text-transform: uppercase; letter-spacing: 0.08em; }
+#on-door .two > div { display: grid; gap: 10px; align-content: start; }
+#on-door h3, #on-room h3 { margin: 0; }
+#on-rooms { display: grid; gap: 6px; }
+#on-rooms button { display: flex; justify-content: space-between; align-items: center; }
+#on-room:not([hidden]) { display: grid; gap: 14px; }
+#on-where { display: flex; align-items: center; gap: 18px; }
+#on-show { font: 400 44px/1 var(--paint); letter-spacing: 0.12em; color: var(--yellow); -webkit-user-select: text; user-select: text; }
+#on-seats { list-style: none; display: grid; gap: 6px; margin: 8px 0 0; padding: 0; }
+#on-seats li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 6px; background: var(--maroon-deep); font-weight: 700; }
+#on-seats li.me { box-shadow: inset 0 0 0 2px rgb(255 210 63 / 0.55); }
+#on-seats i { width: 22px; height: 22px; border-radius: 50%; flex: none; }
+#on-seats span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#on-seats .ok { color: #b9ec8f; }
+#on-ready { justify-self: start; }
+#on-ready[aria-pressed="true"] { opacity: 0.85; }
+#online-ok { margin-top: 14px; }
 
 /* Police, derby */
 #wanted { position: absolute; left: var(--l); top: calc(var(--t) + 66px); width: 200px; padding: 7px 12px 9px; border-radius: 6px; background: rgb(90 15 22 / 0.8); }

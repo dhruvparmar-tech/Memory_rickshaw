@@ -86,12 +86,13 @@ export class SkyRun {
   readonly tape = new Recorder();
   readonly derby: Derby | null = null;
   private was: V3;
+  private readonly grid: Frame;
   private sleep = 0;
   private readonly rng: Rng;
   private strip = new Map<number, number>();
 
   /** `free`: no clock, no order of gates; the last light you touched is where you come back. */
-  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number; derby?: number; tough?: number } = {}) {
+  constructor(readonly layout: Layout, tune: SkyTune, readonly free = false, readonly o: { rivals?: number; size?: number; smash?: number; limit?: number; seed?: number; derby?: number; tough?: number; /** Place on the grid in an online race. */ slot?: number } = {}) {
     this.world = new SkyWorld(layout);
     this.rig = new Rig(this.world, o.size ?? 1);
     this.rng = new Rng(o.seed ?? Date.now());
@@ -101,7 +102,8 @@ export class SkyRun {
     this.checks = o.smash ?? this.gates.length;
     this.tumbles = (layout.toys ?? []).map(() => null);
     this.got = layout.coins.map(() => false);
-    const grid = this.world.at(start.ribbon, Math.max(4, start.s - 7));
+    const grid = o.slot === undefined ? this.world.at(start.ribbon, Math.max(4, start.s - 7)) : this.world.at(start.ribbon, Math.max(3, start.s - 5 - Math.floor(o.slot / 2) * 5), o.slot % 2 ? 3.4 : -3.4);
+    this.grid = grid;
     this.back = { f: grid, speed: 0 };
     this.rig.place(grid);
     this.was = this.rig.p;
@@ -133,6 +135,14 @@ export class SkyRun {
     this.events.push({ type: "back" });
   }
 
+  /** The server saw only so many gates: go on from there. */
+  rewind(gates: number) {
+    const g = this.gates[gates - 1];
+    this.passed = Math.min(gates, this.gates.length);
+    this.back = g ? { f: g, speed: 20 } : { f: this.grid, speed: 0 };
+    this.finished = null;
+    this.respawn();
+  }
   step(input: SkyInput) {
     const rig = this.rig, before = Math.ceil(-this.clock);
     this.time += STEP;

@@ -61,6 +61,8 @@ export class Input {
 
   private key(e: KeyboardEvent, down: boolean) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Somebody writes a name or a code; only Escape still belongs to the game.
+    if (e.target instanceof HTMLInputElement && e.target.type === "text" && e.code !== "Escape") return;
     if (HOLD[e.code]) {
       if (down) {
         this.held.add(e.code);

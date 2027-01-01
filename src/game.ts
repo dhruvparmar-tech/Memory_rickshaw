@@ -31,16 +31,19 @@ import { Cruise, CRUISER } from "./sim/cruise";
 import { earth } from "./sim/hills";
 import { barrierAt, districtAt, DISTRICTS, inTown, Land, RAIL, trainAt } from "./sim/land";
 import { Country } from "./render/country";
+import { Friends } from "./render/friends";
+import { Online, SERVER } from "./online";
+import { cleanCode, FLAG, isSky, type Course, type Result as Placed } from "./net/protocol";
 import { CITY_COIN, cityCoins } from "./sim/coins";
-import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, type CupId, type PartId, type RaceEvent } from "./sim/race";
-import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules } from "./sim/rickshaw";
+import { CUPS, isOpen, PARTS, prizeFor, Race, raceRules, RIVALS, type Cup, type CupId, type PartId, type RaceEvent } from "./sim/race";
+import { clamp, ORDINARY, Rickshaw, STEP, STREET, TUNE, wrap, type DriveEvent, type DriveInput, type Rules, type Tune } from "./sim/rickshaw";
 import { CHAPTERS, FARES, MOON_PADS, PADS, Rides, STORIES, STORY_ORDER, type MemoryWorld, type PieceKind, type Result, type RideEvent, type StoryId, type Waiting } from "./sim/rides";
 import { Passenger, type Cause } from "./sim/reactions";
 import { Traffic, VEHICLES } from "./sim/traffic";
 import { clockText, SKY_NAME, Weather, type Sky } from "./sim/weather";
 import { World } from "./sim/world";
-import { levelOpen, listOf, medalFor, type SkyLevel } from "./sim/sky/levels";
-import { SKY, type SkyInput } from "./sim/sky/rig";
+import { levelOpen, listOf, medalFor, type SkyLevel, type SkyLevelId } from "./sim/sky/levels";
+import { PLAIN, SKY, type SkyInput, type SkyTune } from "./sim/sky/rig";
 import type { SkyRun } from "./sim/sky/run";
 import { Recorder, type Ghost } from "./sim/ghost";
 import { StuntBook } from "./sim/stunts";
@@ -50,7 +53,7 @@ import { GULAL, powder } from "./render/worlds";
 import { Geo, rgb, S } from "./render/geo";
 import { clock2, Hud, type Dot, type Shelf } from "./ui/hud";
 
-type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas";
+type Mode = "title" | "play" | "pause" | "garage" | "result" | "wait" | "race" | "podium" | "sky" | "skyend" | "board" | "settings" | "atlas" | "online";
 const IDLE: SkyInput = { steer: 0, throttle: 0, drift: false, nitro: false };
 const RULES: Record<MemoryWorld, Rules> = {
   1: STREET,
@@ -100,6 +103,9 @@ export class Game {
   private readonly cruise: Cruise;
   private readonly country: Country;
   private railTime = 0;
+  private readonly online: Online;
+  /** The results on the screen came from the server. */
+  private placed = false;
   private place = "";
   private readonly sound = new Sound();
   private readonly input: Input;
@@ -168,7 +174,7 @@ export class Game {
     const loose = new Group();
     loose.add(this.model.root, this.skids.mesh);
     this.sky = new SkyMode(this.stage, this.chase, this.model, this.movers, this.hud, this.sound, () => this.save.settings, {
-      coin: (kind, id) => this.skyCoin(kind, id), finished: (l, r) => this.skyDone(l, r), lost: (l, r) => this.skyLost(l, r),
+      coin: (kind, id) => this.skyCoin(kind, id), finished: (l, r) => this.skyDone(l, r), lost: (l, r) => this.skyLost(l, r), back: () => this.online.back(),
       task: (t) => {
         const first = !this.save.sky.tasks.includes(t.id);
         if (first) this.save.sky.tasks.push(t.id);
@@ -207,7 +213,29 @@ export class Game {
     this.cityCoins = new InstancedMesh(coinShape().build(), surface({ low: this.small, keep: true }), this.spots.length);
     this.cityCoins.frustumCulled = false;
     this.cityCoins.castShadow = true;
-    loose.add(this.country.group, this.jobs.patrol.group, this.raceGhost.root, this.workshop, this.cityCoins);
+    this.online = new Online(new Friends(art, this.movers.smoke, this.small), {
+      person: () => ({ name: this.save.online.name, paint: this.save.paint, vehicle: this.save.vehicle }),
+      refresh: () => this.lobby(),
+      enter: () => {
+        this.toTitle(false);
+        this.play();
+        this.hud.say(`You are in room ${this.online.room!.code}. Others drive here too.`, 6);
+      },
+      race: (course, slot, others) => void this.onlineRace(course, slot, others),
+      fix: (done) => this.fixed(done),
+      home: (id, name, time) => {
+        if (id === this.online.me) {
+          if (this.race) this.race.me.time = time;
+          return this.hud.say("You are home! Waiting for the others…", 5);
+        }
+        this.hud.say(`${name} is home: ${clock2(time)}`, 3);
+      },
+      end: (list, match) => this.onlineEnd(list, match),
+      horn: (at) => Math.hypot(at[0] - this.chase.camera.position.x, at[2] - this.chase.camera.position.z) < 90 && this.sound.horn("bulb"),
+      say: (text) => this.hud.say(text, 3),
+      closed: (why) => this.onlineClosed(why),
+    });
+    loose.add(this.online.view.group, this.country.group, this.jobs.patrol.group, this.raceGhost.root, this.workshop, this.cityCoins);
     this.stage.add(this.movers.group, this.memories.group, this.markers.group, this.souvenirs.group, this.raceView.group, loose);
     this.rides = new Rides(this.plan, this.save);
     this.keepsakes();
@@ -216,7 +244,7 @@ export class Game {
     this.input = new Input(this.hud, {
       horn: () => this.horn(),
       recover: () => this.recover(),
-      pause: () => (["garage", "race", "sky", "board", "settings", "atlas"].includes(this.mode) ? this.back() : this.togglePause()),
+      pause: () => (["garage", "race", "sky", "board", "settings", "atlas", "online"].includes(this.mode) ? this.back() : this.togglePause()),
       mute: () => {
         this.hud.say(this.sound.toggle() ? "Sound off" : "Sound on", 1.5);
         if (this.mode === "settings") this.rows();
@@ -228,7 +256,7 @@ export class Game {
       enter: () => {
         if (this.mode === "title") this.play();
         else if (this.mode === "pause") this.togglePause();
-        else if (["garage", "race", "sky", "board", "settings", "atlas"].includes(this.mode)) this.back();
+        else if (["garage", "race", "sky", "board", "settings", "atlas", "online"].includes(this.mode)) this.back();
         else if (this.mode === "skyend") this.skyNext();
         else if (this.mode === "result") this.driveOn();
         else if (this.mode === "podium") this.again();
@@ -263,6 +291,9 @@ export class Game {
     this.hud.album(this.save, this.markers.portraits);
     this.hud.screen("title");
     portal.loaded();
+    // Somebody followed the link of a friend.
+    const code = cleanCode(new URLSearchParams(location.search).get("room"));
+    if (code && SERVER) this.openOnline(code);
     this.stage.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
@@ -286,6 +317,32 @@ export class Game {
     on("open-giant-1", () => this.openSky("giant"));
     on("open-derby-1", () => this.openSky("derby"));
     on("open-chase-1", () => this.openChase());
+    on("open-online-1", () => this.openOnline());
+    this.hud.show("open-online-1", !!SERVER);
+    on("on-race", () => this.online.go({ t: "quick", mode: "race" }));
+    on("on-roam", () => this.online.go({ t: "quick", mode: "roam" }));
+    on("on-make-race", () => this.online.go({ t: "make", mode: "race", course: "chowk", open: false }));
+    on("on-make-roam", () => this.online.go({ t: "make", mode: "roam", course: "chowk", open: false }));
+    on("on-ready", () => {
+      this.sound.click();
+      this.online.send({ t: "ready", on: !this.online.seat?.ready });
+    });
+    on("on-copy", () => void this.copyRoom());
+    document.getElementById("on-course")!.addEventListener("change", (e) => this.online.send({ t: "course", course: (e.target as HTMLSelectElement).value as Course }));
+    document.getElementById("on-join")!.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = cleanCode((document.getElementById("on-code") as HTMLInputElement).value);
+      if (code) this.online.go({ t: "join", code });
+    });
+    document.getElementById("on-name")!.addEventListener("input", (e) => {
+      this.save.online.name = (e.target as HTMLInputElement).value;
+      store(this.save);
+    });
+    on("quit-online", () => {
+      this.online.leave();
+      if (this.race || this.sky.run) return this.toTitle();
+      this.togglePause();
+    });
     on("open-map", () => this.openMap());
     on("map", () => this.openMap());
     on("quit-job", () => {
@@ -293,7 +350,7 @@ export class Game {
       this.sound.music.play("today");
       this.togglePause();
     });
-    for (const id of ["g-ok", "race-ok", "sky-ok", "board-ok", "settings-ok", "atlas-ok"]) on(id, () => this.back());
+    for (const id of ["g-ok", "race-ok", "sky-ok", "board-ok", "settings-ok", "atlas-ok", "online-ok"]) on(id, () => this.back());
     on("cam", () => this.camera());
     on("p-camera", () => this.camera());
     on("to-title", () => this.toTitle());
@@ -315,7 +372,11 @@ export class Game {
       this.behind = "play";
       this.openRaces();
     }));
-    on("p-city", () => this.afterRace(() => this.go("play")));
+    on("p-city", () => {
+      if (!this.placed) return this.afterRace(() => this.go("play"));
+      this.online.leave();
+      this.toTitle();
+    });
     on("quit-race", () => {
       this.endRace();
       this.togglePause();
@@ -401,9 +462,12 @@ export class Game {
     this.go(this.mode === "play" ? "pause" : "play");
     const sky = !!this.sky.run;
     this.hud.show("leave", this.rides.state === "riding" && !sky);
-    this.hud.show("quit-race", !!this.race);
+    const live = this.online.racing;
+    this.hud.show("quit-online", !!this.online.room);
+    this.hud.show("restart", !live);
+    this.hud.show("quit-race", !!this.race && !live);
     this.hud.show("quit-job", this.jobs.busy && !sky);
-    this.hud.show("quit-sky", sky);
+    this.hud.show("quit-sky", sky && !live);
     this.hud.show("keys-road", !sky);
     this.hud.show("keys-sky", sky);
     this.hud.label("restart", sky ? "Restart" : this.race ? "Restart race" : "Clock tower");
@@ -428,6 +492,14 @@ export class Game {
     }
     store(this.save);
     this.prizes();
+    if (this.mode === "online") {
+      // The same button leaves the room first, and then the lobby.
+      if (this.online.room) return this.online.leave();
+      this.online.close();
+      return this.go("title");
+    }
+    // The others should see the new paint too.
+    if (this.online.room) this.online.go(null);
     if (this.behind === "title") return this.go("title");
     // From a pause menu, go straight on driving.
     this.go("play");
@@ -438,7 +510,9 @@ export class Game {
     this.hud.label("wipe", "Start the whole story again");
   }
   /** Leave everything and show the title. */
-  private toTitle() {
+  private toTitle(leave = true) {
+    if (leave) this.online.close();
+    this.placed = false;
     this.endSky();
     this.endRace();
     this.endRide();
@@ -667,6 +741,125 @@ export class Game {
 
   /* -------------------------------------------------------------- sky stunt */
 
+  /* ------------------------------------------------------------ multiplayer */
+
+  private openOnline(code = "") {
+    const name = document.getElementById("on-name") as HTMLInputElement;
+    name.value = this.save.online.name;
+    if (code) (document.getElementById("on-code") as HTMLInputElement).value = code;
+    this.behind = "title";
+    this.menu("online");
+    this.online.door(true);
+  }
+  private lobby() {
+    if (this.mode !== "online") return;
+    const o = this.online;
+    this.hud.online({ state: o.state, note: o.note, room: o.room, me: o.me, rooms: o.rooms, join: (code) => o.go({ t: "join", code }) });
+  }
+  private async copyRoom() {
+    const code = this.online.room?.code;
+    if (!code) return;
+    const link = `${location.origin}${location.pathname}?room=${code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      this.hud.label("on-copy", "Copied!");
+    } catch {
+      this.hud.label("on-copy", `Code: ${code}`);
+    }
+    setTimeout(() => this.hud.label("on-copy", "Copy the link"), 1800);
+  }
+  private async onlineRace(course: Course, slot: number, others: readonly { id: number; name: string }[]) {
+    this.online.door(false);
+    this.placed = false;
+    this.endSky();
+    if (isSky(course)) await this.climb(course as SkyLevelId, PLAIN, slot);
+    else this.begin(CUPS.find((c) => c.id === course)!, { ...ORDINARY }, undefined, { slot, others });
+    // Somebody may have left while the road was being built.
+    if (!this.online.racing) return;
+    this.online.ready();
+  }
+  /** The server's clock is the only one that counts. */
+  private tickOnline(r: { clock: number }) {
+    const d = this.online.clock - r.clock;
+    if (Math.abs(d) > 0.2) r.clock += d;
+    else if (r.clock > 0.1) r.clock += d * 0.05;
+  }
+  private fixed(done: number) {
+    if (this.sky.run) return this.sky.run.rewind(Math.round(done));
+    const r = this.race;
+    if (!r) return;
+    r.me.total = done;
+    r.me.time = null;
+    r.put(r.me);
+    this.online.back();
+    this.savePose();
+    this.chase.snap(this.player);
+  }
+  private onlineEnd(list: readonly Placed[], match: string) {
+    const s = this.save, me = list.find((r) => r.id === this.online.me);
+    if (!this.race && !this.sky.run) return;
+    const fresh = !!me && !s.online.paid.includes(match), xp = me?.time != null ? [80, 60, 45, 30, 25, 20][me.place - 1] ?? 20 : 10;
+    if (fresh) {
+      s.online.paid = [...s.online.paid, match].slice(-30);
+      if (me.time !== null) {
+        s.online.races++;
+        if (me.place === 1) s.online.wins++;
+        this.add("races", 1);
+      }
+      this.earn(me.prize, xp);
+    }
+    this.later = [];
+    this.book.bank();
+    this.placed = true;
+    this.hud.fade(false);
+    this.hud.standings(list, this.online.me, this.online.nameOf(this.online.room?.course ?? "chowk"), `+ ${xp} XP · Online wins: ${s.online.wins}`);
+    this.go("podium");
+    if (me?.time != null && me.place <= 3) this.sound.fanfare(4 - me.place);
+    else this.sound.lost();
+  }
+  private toLobby() {
+    this.toTitle(false);
+    if (!this.online.room) this.openOnline();
+    else {
+      this.behind = "title";
+      this.menu("online");
+      this.lobby();
+    }
+  }
+  private onlineClosed(why: string) {
+    if (this.mode === "online") return this.lobby();
+    if (this.race?.online || this.sky.slot !== undefined) {
+      this.toTitle();
+      this.openOnline();
+      this.online.note = why;
+      return this.lobby();
+    }
+    this.hud.say(`${why} You drive alone now.`, 5);
+  }
+  /** Where others see me. */
+  private showMe(input: SkyInput) {
+    const p = this.player, t = this.tilt, s = Math.sin(p.heading), c = Math.cos(p.heading);
+    this.online.pose([p.x, p.y, p.z], [s * Math.cos(t), -Math.sin(t), c * Math.cos(t)], [s * Math.sin(t), Math.cos(t), c * Math.sin(t)], p.forward, p.steer,
+      (p.boost > 0 ? FLAG.boost : 0) | (Math.abs(p.slide) > 3 && p.grounded ? FLAG.slide : 0) | (input.throttle < 0 ? FLAG.brake : 0) | (p.grounded ? 0 : FLAG.air));
+  }
+  /** Others on the road, in the race list and on the map. */
+  private follow() {
+    const r = this.race;
+    if (!r?.online) return;
+    const all = this.online.friends(), times = this.online.match?.times;
+    for (const q of r.racers) {
+      if (q.far === undefined) continue;
+      const f = all.find((o) => o.id === q.far);
+      q.total = this.online.done(q.far);
+      q.time = times?.get(q.far) ?? null;
+      if (f?.at) [q.car.x, q.car.y, q.car.z] = f.at.p;
+    }
+  }
+  private netLine() {
+    const o = this.online, n = o.room?.seats.length ?? 0;
+    this.hud.net(!o.room ? null : o.state === "lost" ? "Reconnecting…" : `${o.room.code} · ${n} ${n === 1 ? "driver" : "drivers"} · ${o.ping} ms`, o.state === "lost");
+  }
+
   /* ------------------------------------------------------------- open world */
 
   private openMap() {
@@ -810,10 +1003,15 @@ export class Game {
   }
   async startSky(place: Place) {
     const s = this.save;
+    if (place !== "park" && !levelOpen(place, Object.keys(s.sky.best))) return;
+    this.online.close();
+    await this.climb(place, skyTune(s.vehicle, s.tune));
+  }
+  private async climb(place: Place, tune: SkyTune, slot?: number) {
+    const s = this.save;
     this.ending = null;
     this.jobs.stop();
     this.sky.tough = toughness(s.vehicle, s.tune);
-    if (place !== "park" && !levelOpen(place, Object.keys(s.sky.best))) return;
     this.endSky();
     this.endRace();
     this.endRide();
@@ -826,7 +1024,8 @@ export class Game {
     await soft();
     this.markers.update(0, this.rides, { x: 0, y: 0, z: 0, heading: 0, speed: 0 }, false, false, { x: 0, z: 0 });
     this.skids.mesh.visible = this.cityCoins.visible = false;
-    await this.sky.open(place, skyTune(s.vehicle, s.tune), s.sky.flowers, s.sky.tasks, soft);
+    await this.sky.open(place, tune, s.sky.flowers, s.sky.tasks, soft, slot);
+    if (slot !== undefined && !this.online.racing) return this.endSky();
     this.hud.label("wait-text", "One moment…");
     this.beginSky();
   }
@@ -916,6 +1115,7 @@ export class Game {
     });
   }
   private skyDone(l: SkyLevel, r: SkyRun) {
+    if (this.sky.slot !== undefined) return;
     const newGhost = !l.derby && ghosts.put(l.id, r.tape.pack(r.finished!, new Date().toISOString().slice(0, 10), this.save.vehicle));
     const s = this.save, time = r.finished!, medal = l.derby ? Math.max(0, 4 - r.place) : medalFor(l, time), old = s.sky.best[l.id], score = r.book.score;
     const first = !old, better = Math.max(0, medal - (old?.medal ?? 0));
@@ -1003,6 +1203,11 @@ export class Game {
 
   startRace(id: CupId, seed?: number) {
     if (!isOpen(id, this.save.cups)) return;
+    this.online.close();
+    this.begin(CUPS.find((c) => c.id === id)!, raceTune(this.save.vehicle, this.save.tune), seed);
+  }
+  private begin(cup: Cup, tune: Tune, seed?: number, online: Race["online"] = null) {
+    const id = cup.id;
     this.endSky();
     this.endRace();
     this.endRide();
@@ -1011,16 +1216,15 @@ export class Game {
     this.later = [];
     this.sound.start();
     this.sound.pause(false);
-    const cup = CUPS.find((c) => c.id === id)!;
     this.traffic.clear(true);
     this.player.rules = STREET;
     // The racing engine is only in the rickshaw while a race is on.
-    this.race = new Race(cup, this.world, this.player, raceTune(this.save.vehicle, this.save.tune), seed, true);
+    this.race = new Race(cup, this.world, this.player, tune, seed, true, online);
     this.tank = 1;
     this.book = new StuntBook();
     this.world.fences = this.race.track.barriers;
     this.raceView.open(this.race);
-    this.ghost = { run: ghosts.get(`cup-${id}`, this.save.settings.ghost), tape: new Recorder(), gap: null };
+    this.ghost = { run: online ? null : ghosts.get(`cup-${id}`, this.save.settings.ghost), tape: new Recorder(), gap: null };
     this.hud.track = this.race.track.spots;
     this.savePose();
     this.chase.snap(this.player);
@@ -1031,7 +1235,7 @@ export class Game {
     this.hud.banner(cup.name);
     this.sound.music.play("today");
     this.sound.music.energy = 1;
-    if (!this.save.races) this.hud.say("Follow the arrow through the gates. Finish in the first three to win money!", 6);
+    if (!this.save.races && !online) this.hud.say("Follow the arrow through the gates. Finish in the first three to win money!", 6);
   }
   /** Back to an ordinary day in the city. */
   private endRace() {
@@ -1054,6 +1258,7 @@ export class Game {
     this.sound.music.energy = 0.3 + 0.7 * (this.save.done.length / STORY_ORDER.length);
   }
   private again() {
+    if (this.mode === "podium" && this.placed) return this.toLobby();
     if (this.mode !== "podium" || !this.race) return;
     const id = this.race.cup.id;
     this.afterRace(() => this.startRace(id));
@@ -1099,10 +1304,13 @@ export class Game {
       case "place":
         return;
       case "back":
+        this.online.back();
         this.savePose();
         this.chase.snap(p);
         return this.hud.say("Back on the track!", 2);
       case "finish": {
+        // Online only the server knows who won.
+        if (r.online) return;
         const s = this.save, prize = prizeFor(r.cup, e.place), was = CUPS.filter((c) => isOpen(c.id, s.cups)).length;
         s.races++;
         s.money += prize;
@@ -1136,6 +1344,7 @@ export class Game {
     if (this.sky.run) return this.sky.respawn();
     if (this.race) {
       this.race.put(this.race.me);
+      this.online.back();
       this.savePose();
       return this.chase.snap(this.player);
     }
@@ -1431,7 +1640,14 @@ export class Game {
     const p = this.player;
     if (this.sky.run) {
       if (this.mode !== "play" && this.mode !== "skyend") return;
+      const run = this.sky.run;
+      if (this.sky.slot !== undefined && this.online.racing) {
+        this.tickOnline(run);
+        // Platforms and hammers stand where the others see them.
+        run.time = this.online.clock + 3.4;
+      }
       this.sky.step(this.mode === "play" ? raw : IDLE);
+      if (this.sky.slot !== undefined && run.clock > -1) this.online.pose(run.rig.p, run.rig.fwd, run.rig.up, run.rig.speed, run.rig.steer, (run.rig.turbo > 0 || run.rig.burning ? FLAG.boost : 0) | (run.rig.drifting ? FLAG.slide : 0) | (run.rig.grounded ? 0 : FLAG.air), run.passed);
       this.traffic.step(STEP, { x: 9999, y: 0, z: 9999, speed: 0 });
       this.keep(STEP);
       return;
@@ -1449,15 +1665,19 @@ export class Game {
       p.step(input);
       this.bumpInto();
       this.outdoors();
+      this.online.push(p, (f, x, z) => this.hit(f, x, z));
+      this.showMe(input);
       this.react(p.events);
       p.events.length = 0;
       this.stunts();
     }
     if (race && (this.mode === "play" || this.mode === "podium")) {
       this.raceView.save(race);
+      if (race.online && this.online.racing) this.tickOnline(race);
+      this.follow();
       race.step((x, z) => raceRules(worldAt(x, z) as MemoryWorld | 0));
       p.rules = raceRules(worldAt(p.x, p.z) as MemoryWorld | 0);
-      if (race.running && race.me.time === null) {
+      if (race.running && race.me.time === null && !race.online) {
         const q = { p: [p.x, p.y, p.z] as const, fwd: [Math.sin(p.heading), 0, Math.cos(p.heading)] as const, up: [0, 1, 0] as const };
         this.ghost.tape.add(race.clock, q);
         if (this.ghost.run && Math.floor(race.clock * 60) % 12 === 0) this.ghost.gap = this.ghost.run.gap(race.clock, q.p);
@@ -1493,7 +1713,7 @@ export class Game {
     this.burning = input.nitro && !this.dry && this.tank > 0 && p.forward > -1 && (p.grounded || was);
     if (this.burning) {
       p.boost = Math.max(p.boost, STEP * 2);
-      this.tank = Math.max(0, this.tank - STEP / (SKY.nitro * 0.8 * tankSize(this.save.tune) * vehicleOf(this.save.vehicle).nitro));
+      this.tank = Math.max(0, this.tank - STEP / (SKY.nitro * 0.8 * (this.race?.online ? 1 : tankSize(this.save.tune) * vehicleOf(this.save.vehicle).nitro)));
       this.dry = this.tank === 0;
       if (!was) {
         this.sound.nitro();
@@ -1639,7 +1859,10 @@ export class Game {
         for (let k = 0; k < 14; k++) this.shard(p.x, 0.5, p.z, { spread: 7, up: 5, size: 0.1, life: 0.9, fall: 9, color: ["#ff4d4d", "#ffd21f", "#2bb3ff", "#43d17a"][k % 4]! });
       } else if (e.type === "splash") {
         this.sound.splash();
-        if (this.race) this.race.put(this.race.me);
+        if (this.race) {
+          this.race.put(this.race.me);
+          this.online.back();
+        }
         this.spray(this.prev.x, -1.1, this.prev.z, 40, 8);
         this.savePose();
         this.chase.snap(p);
@@ -1776,6 +1999,8 @@ export class Game {
       this.markers.update(dt, this.rides, { ...pose, speed }, !this.race && !this.jobs.busy && (this.mode === "play" || this.mode === "result"), this.mode === "play" && this.race?.me.time == null && this.jobs.caseNo === null, cam.position, this.race ? this.race.track.at(this.race.me.total + 24) : this.jobs.aim);
       this.jobs.draw(dt, k);
       this.country.update(this.railTime, cam.position, this.world.closed, false);
+      this.online.view.update(dt, this.online.friends(), this.stage.mood.night, cam.position);
+      this.netLine();
       this.siren = this.mode === "play" ? this.jobs.siren : 0;
       if (this.race) {
         this.raceView.update(dt, k, this.race, this.stage.mood.night, cam.position);
@@ -1852,15 +2077,21 @@ export class Game {
       this.railTime += dt;
       this.cruise.step(Math.min(dt, 0.05), { x: 9999, z: 9999 }, barrierAt(this.railTime));
       this.country.update(this.railTime, cam.position, false, true);
+      this.online.view.update(dt, this.online.friends(), this.stage.mood.night, cam.position);
+      this.netLine();
     }
     if (this.mode === "play") {
       const next = run.next, dots: Dot[] = next ? [{ x: next.p[0], z: next.p[2], color: "#2fe0c4", big: true }] : run.free ? sky.dots() : [];
       for (const q of run.rivals) dots.push({ x: q.rig.p[0], z: q.rig.p[2], color: "#ff5fa0" });
+      const live = this.online.friends(), times = this.online.match?.times, mine = times?.get(this.online.me) ?? 1e9;
+      for (const f of live) if (f.at) dots.push({ x: f.at.p[0], z: f.at.p[2], color: "#ff5fa0" });
+      const gap = (p: readonly number[]) => (next ? Math.hypot(p[0]! - next.p[0], p[1]! - next.p[1], p[2]! - next.p[2]) : 0);
+      const ahead = live.filter((f) => (times?.get(f.id) ?? 1e9) < mine || (mine === 1e9 && (this.online.done(f.id) > run.passed || (this.online.done(f.id) === run.passed && f.at && gap(f.at.p) < gap(r.p))))).length;
       if (sky.level?.smash) run.layout.toys!.forEach((t, i) => !run.tumbles[i] && dots.push({ x: t.p[0], z: t.p[2], color: "#ffb52e" }));
       this.hud.update(dt, { x: r.p[0], z: r.p[2], heading: Math.atan2(r.v[0] + r.fwd[0], r.v[2] + r.fwd[2]), speed: r.speed, drift: r.driftCharge, level: r.driftLevel, drifting: r.drifting, boosting: r.turbo > 0, tank: r.tank, burning: r.burning }, dots, false);
       const t = sky.task;
       if (run.free) this.hud.setGoal(t ? `${t.t.text} · ${Math.ceil(t.left)} s` : "");
-      this.hud.skyBar({ name: sky.level?.name ?? "Sky Park", time: run.free ? "" : clock2(Math.max(0, run.finished ?? run.clock)), gates: run.free ? `${this.save.sky.tasks.length} / 7 challenges` : sky.level!.smash ? `${run.smashed} / ${run.checks} toys` : `Gate ${run.passed} / ${run.checks}`, score: run.book.score, place: run.rivals.length ? `${run.place} / ${run.rivals.length + 1}` : "", ghost: sky.gap });
+      this.hud.skyBar({ name: sky.level?.name ?? "Sky Park", time: run.free ? "" : clock2(Math.max(0, run.finished ?? run.clock)), gates: run.free ? `${this.save.sky.tasks.length} / 7 challenges` : sky.level!.smash ? `${run.smashed} / ${run.checks} toys` : `Gate ${run.passed} / ${run.checks}`, score: run.book.score, place: live.length ? `${ahead + 1} / ${live.length + 1}` : run.rivals.length ? `${run.place} / ${run.rivals.length + 1}` : "", ghost: sky.gap });
       this.hud.combo(run.book);
     }
     this.stage.render(cam, this.chase.calm ? 0 : sky.rush);
@@ -1868,8 +2099,10 @@ export class Game {
 
   /** What the round map shows. */
   private dots(): Dot[] {
+    const others = this.online.friends().filter((f) => f.at).map((f) => ({ x: f.at!.p[0], z: f.at!.p[2], color: "#ff5fa0", big: true }));
+    if (this.race?.online) return others;
     if (this.race) return this.race.racers.filter((r) => r.bot).map((r, i) => ({ x: r.car.x, z: r.car.z, color: RIVALS[i]!.body }));
-    const more = this.jobs.dots();
+    const more = [...this.jobs.dots(), ...others];
     if (this.jobs.busy) return more;
     const r = this.rides.ride;
     if (r) {

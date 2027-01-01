@@ -30,7 +30,7 @@ export class RaceView {
 
   open(race: Race) {
     // The rivals are built the first time somebody wants to race.
-    if (!this.models.length) this.models = RIVALS.map((r) => {
+    if (!this.models.length && !race.online) this.models = RIVALS.map((r) => {
       const model = new RickshawModel(this.art, this.low, { id: "", ...r }, true);
       this.group.add(model.root);
       return { model, was: { x: 0, y: 0, z: 0, h: 0 }, lean: 0 };
@@ -86,7 +86,7 @@ export class RaceView {
 
   /** Remember where everybody was, so they move smoothly on every screen. */
   save(race: Race) {
-    this.models.forEach(({ was }, i) => {
+    if (!race.online) this.models.forEach(({ was }, i) => {
       const c = race.racers[i]!.car;
       was.x = c.x;
       was.y = c.y;
@@ -97,7 +97,9 @@ export class RaceView {
 
   update(dt: number, k: number, race: Race, night: number, eye: { x: number; z: number }) {
     const t = U.uTime.value;
-    this.models.forEach((m, i) => {
+    // Online the others are drawn by friends.ts.
+    if (race.online) for (const m of this.models) m.model.root.visible = false;
+    else this.models.forEach((m, i) => {
       const c = race.racers[i]!.car, w = m.was, root = m.model.root;
       const jump = Math.hypot(c.x - w.x, c.z - w.z) > 6;
       const f = jump ? 1 : k, turn = Math.atan2(Math.sin(c.heading - w.h), Math.cos(c.heading - w.h));

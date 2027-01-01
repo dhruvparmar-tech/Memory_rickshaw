@@ -31,6 +31,8 @@ export interface SkyHost {
   task(t: ParkTask): void;
   square(name: string): void;
   tally(run: SkyRun): void;
+  /** Put back on the road. */
+  back(): void;
 }
 const LIGHT: Record<SkyLook, "day" | "gold" | "dusk" | "night"> = { day: "day", gold: "gold", dusk: "dusk", night: "night" };
 const M = new Matrix4();
@@ -62,6 +64,8 @@ export class SkyMode {
   private cast: Model[] = [];
   /** Steel body, from the workshop. */
   tough = 0;
+  /** My place on the grid of an online race, or undefined. Then there are no rivals and no ghost: the others are real. */
+  slot: number | undefined;
 
   constructor(
     private readonly stage: Stage, private readonly chase: Chase, private readonly model: RickshawModel, private readonly movers: Movers,
@@ -77,8 +81,9 @@ export class SkyMode {
   }
 
   /** Build a place. The first visit also builds the land, so the caller shows a waiting screen. */
-  async open(place: Place, tune: SkyTune, kept: readonly string[], done: readonly string[], soft: () => Promise<void>) {
+  async open(place: Place, tune: SkyTune, kept: readonly string[], done: readonly string[], soft: () => Promise<void>, slot?: number) {
     this.place = place;
+    this.slot = slot;
     this.level = place === "park" ? null : levelOf(place);
     this.tune = tune;
     this.done = [...done];
@@ -101,11 +106,11 @@ export class SkyMode {
   }
   private fresh(layout: ConstructorParameters<typeof SkyRun>[0], tune: SkyTune) {
     const l = this.level;
-    return new SkyRun(layout, tune, !l, { rivals: l?.rivals, size: l?.size, smash: l?.smash, limit: l?.limit, derby: l?.derby, tough: this.tough });
+    return new SkyRun(layout, tune, !l, { slot: this.slot, rivals: this.slot === undefined ? l?.rivals : 0, size: l?.size, smash: l?.smash, limit: l?.limit, derby: l?.derby, tough: this.tough });
   }
   private start() {
     const run = this.run!;
-    this.ghost = this.level ? ghosts.get(this.place, this.settings().ghost) : null;
+    this.ghost = this.level && this.slot === undefined ? ghosts.get(this.place, this.settings().ghost) : null;
     this.gap = null;
     this.model.root.scale.setScalar(run.rig.size);
     this.cast.forEach((m, i) => {
@@ -260,6 +265,7 @@ export class SkyMode {
         hud.fade(false);
         this.save();
         this.off = [0, 0, 0];
+        this.host.back();
         return this.chase.skySnap(r);
       case "lost":
         snd.lost();

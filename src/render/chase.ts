@@ -146,7 +146,7 @@ export class Chase {
   }
   /** Before a start the camera flies once around the rickshaw and stops behind it. `k` goes from 0 to 1. */
   intro(k: number, at: V3, fwd: V3, up: V3, far = 7000, size = 1) {
-    const q = 1 - (1 - Math.min(1, k)) ** 3, a = (1 - q) * 2.5, d = (15 - 8 * q) * size, r = cross(fwd, up), c = this.camera;
+    const q = 1 - (1 - Math.max(0, Math.min(1, k))) ** 3, a = (1 - q) * 2.5, d = (15 - 8 * q) * size, r = cross(fwd, up), c = this.camera;
     const p = add(add(add(at, fwd, -Math.cos(a) * d), r, Math.sin(a) * d), up, (5.4 - 2.3 * q) * size);
     this.range(0.3, far);
     c.position.set(...p);

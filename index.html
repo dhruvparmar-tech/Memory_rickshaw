@@ -35,6 +35,7 @@
         <button id="open-roof-1" class="card roof"><b>Rooftops</b><small>Race over the houses</small></button>
         <button id="open-derby-1" class="card derby"><b>Derby</b><small>Last one rolling</small></button>
         <button id="open-giant-1" class="card giant"><b>Giant</b><small>As tall as a house</small></button>
+        <button id="open-online-1" class="card online"><b>Multiplayer</b><small>Race real people</small></button>
         <button id="open-garage-1" class="card garage"><b>Garage</b><small>Build your rickshaw</small></button>
       </nav>
       <div id="driver">
@@ -50,12 +51,13 @@
       <canvas id="map" width="300" height="300" aria-hidden="true"></canvas>
       <p id="purse"><span class="sr">Money: </span>₹<b id="money">0</b></p>
       <p id="air"></p>
+      <p id="net" hidden></p>
       <div id="top">
         <p id="goal"><span id="goal-text"></span><span id="goal-dots" aria-hidden="true"></span></p>
         <p id="place" aria-live="polite"></p>
         <p id="tip" role="status"></p>
       </div>
-      <div id="racebar" hidden><p><b id="rb-place">7</b><span>/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
+      <div id="racebar" hidden><p><b id="rb-place">7</b><span id="rb-of">/7</span></p><p id="rb-lap"></p><p id="rb-time"></p></div>
       <div id="skybar" hidden><p id="sb-name"></p><p id="sb-time"></p><p id="sb-place"></p><p id="sb-gates"></p><p id="sb-ghost"></p><p id="sb-score"></p></div>
       <div id="wanted" hidden><p id="w-stars" aria-label="Wanted level"></p><p id="w-state" role="status"></p><i><u id="w-bar"></u></i></div>
       <div id="health" aria-hidden="true" hidden></div>
@@ -103,6 +105,7 @@
           <button id="open-board-2" class="plain solid">Challenges</button>
           <button id="to-title" class="plain solid">Main menu</button>
         </div>
+        <button id="quit-online" class="plain" hidden>Leave the room</button>
         <button id="quit-race" class="plain" hidden>Leave the race</button>
         <button id="quit-sky" class="plain" hidden>Back down to the city</button>
         <button id="quit-job" class="plain" hidden>Stop this job</button>
@@ -227,6 +230,39 @@
           <div id="atlas-list"></div>
         </div>
         <button id="atlas-ok" class="plain solid">Back</button>
+      </div>
+    </section>
+
+    <section id="online" class="screen" aria-label="Multiplayer" inert>
+      <div class="plate">
+        <header><h2 class="paint">Multiplayer</h2><p id="on-state" role="status"></p></header>
+        <div id="on-door">
+          <p class="field"><label for="on-name">Your name on the road</label><input id="on-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Driver" /></p>
+          <div class="two">
+            <div>
+              <h3>Play with anyone</h3>
+              <button id="on-race" class="big">Find a race</button>
+              <button id="on-roam" class="plain solid">Drive around together</button>
+              <div id="on-rooms"></div>
+            </div>
+            <div>
+              <h3>Play with friends</h3>
+              <form id="on-join"><label for="on-code" class="sr">Room code</label><input id="on-code" type="text" maxlength="9" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button class="plain solid">Join</button></form>
+              <button id="on-make-race" class="plain solid">New private race</button>
+              <button id="on-make-roam" class="plain solid">New private city</button>
+              <p class="note">Share the code of your room. Nobody else can find it.</p>
+            </div>
+          </div>
+        </div>
+        <div id="on-room" hidden>
+          <p id="on-where"><b id="on-show"></b><button id="on-copy" class="plain solid">Copy the link</button></p>
+          <div class="two">
+            <div><h3>Players</h3><ul id="on-seats"></ul></div>
+            <div><h3>Where to race</h3><select id="on-course" aria-label="Where to race"></select><p id="on-note" class="note"></p></div>
+          </div>
+          <button id="on-ready" class="big">I am ready</button>
+        </div>
+        <button id="online-ok" class="plain solid">Back</button>
       </div>
     </section>
 
